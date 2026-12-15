@@ -468,8 +468,20 @@
   let activeTab = "overview";
   let activeDayIndex = 0;
   let routeViewMode = "map"; // "map" | "list"
+  let bookingViewMode = "flow"; // "flow" | "list"
   let tipIndex = 0;
   let lastUndo = null;
+
+  // 交通·住宿·预约 流程图视图状态
+  const bookingFlowState = {
+    scale: 0.9,
+    tx: 12,
+    ty: 12,
+    stageW: 1140,
+    stageH: 660,
+    onlyPending: false,
+    selectedRef: null
+  };
 
   // 地图引擎状态
   const mapState = {
@@ -1704,8 +1716,579 @@
     });
   }
 
-  // 3. 渲染交通、住宿与预约看板
+  // 3. 渲染交通、住宿与预约（全链路交互流程图 + 明细列表）
+  function classifyTransport(tr) {
+    const t = `${tr.type || ""} ${tr.code || ""}`;
+    if (/返程|回程|离开/.test(t)) return "return";
+    if (/市内|通勤|地铁|公交|租车|大巴|轮渡|接驳|打车|水上巴士/.test(t)) return "local";
+    return "outbound";
+  }
+
+  function getBookingStatusTone(kind, status) {
+    if (kind === "transport") {
+      return ["已确认", "已出票", "已完成"].includes(status) ? "ok" : "warn";
+    }
+    if (kind === "stay") {
+      if (status === "已确认" || status === "已入住") return "ok";
+      if (status === "已预订") return "amber";
+      return "warn";
+    }
+    if (status === "已预约" || status === "无需预约") return "ok";
+    if (status === "待预约") return "amber";
+    return "warn";
+  }
+
+  function flowOrthoPath(pts, r = 12) {
+    if (!pts || pts.length < 2) return "";
+    let d = `M ${pts[0].x} ${pts[0].y}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const prev = pts[i - 1];
+      const cur = pts[i];
+      const next = pts[i + 1];
+      const dx1 = cur.x - prev.x;
+      const dy1 = cur.y - prev.y;
+      const dx2 = next.x - cur.x;
+      const dy2 = next.y - cur.y;
+      const len1 = Math.hypot(dx1, dy1);
+      const len2 = Math.hypot(dx2, dy2);
+      const rad = Math.min(r, len1 / 2, len2 / 2);
+      if (rad < 1 || len1 === 0 || len2 === 0) {
+        d += ` L ${cur.x} ${cur.y}`;
+      } else {
+        const p1x = cur.x - (dx1 / len1) * rad;
+        const p1y = cur.y - (dy1 / len1) * rad;
+        const p2x = cur.x + (dx2 / len2) * rad;
+        const p2y = cur.y + (dy2 / len2) * rad;
+        d += ` L ${p1x.toFixed(1)} ${p1y.toFixed(1)} Q ${cur.x} ${cur.y} ${p2x.toFixed(1)} ${p2y.toFixed(1)}`;
+      }
+    }
+    const last = pts[pts.length - 1];
+    d += ` L ${last.x} ${last.y}`;
+    return d;
+  }
+
+  function ensureBookingSelection(trip) {
+    if (bookingFlowState.selectedRef) {
+      const [kind, rawIdx] = bookingFlowState.selectedRef.split(":");
+      const idx = parseInt(rawIdx, 10);
+      const arr = kind === "transport" ? trip.transports : kind === "stay" ? trip.stays : trip.reservations;
+      if (arr && arr[idx]) return bookingFlowState.selectedRef;
+    }
+    const urgentResIdx = trip.reservations.findIndex((r) => getBookingStatusTone("res", r.status) !== "ok");
+    if (urgentResIdx >= 0) return `res:${urgentResIdx}`;
+    if (trip.transports.length > 0) return "transport:0";
+    if (trip.stays.length > 0) return "stay:0";
+    if (trip.reservations.length > 0) return "res:0";
+    return null;
+  }
+
+  function applyBookingFlowTransform() {
+    const stage = document.getElementById("bookingFlowStage");
+    const badge = document.getElementById("flowZoomBadge");
+    if (!stage) return;
+    stage.style.width = `${bookingFlowState.stageW}px`;
+    stage.style.height = `${bookingFlowState.stageH}px`;
+    stage.style.transform = `translate(${bookingFlowState.tx.toFixed(1)}px, ${bookingFlowState.ty.toFixed(1)}px) scale(${bookingFlowState.scale.toFixed(3)})`;
+    if (badge) badge.textContent = `${Math.round(bookingFlowState.scale * 100)}%`;
+  }
+
+  function fitBookingFlow() {
+    const vp = document.getElementById("bookingFlowViewport");
+    const vpW = (vp && vp.clientWidth > 60) ? vp.clientWidth : 1040;
+    const vpH = (vp && vp.clientHeight > 60) ? vp.clientHeight : 620;
+    const sw = bookingFlowState.stageW;
+    const sh = bookingFlowState.stageH;
+    const scale = Math.max(0.42, Math.min(1.06, Math.min((vpW - 24) / sw, (vpH - 20) / sh)));
+    bookingFlowState.scale = scale;
+    bookingFlowState.tx = Math.max(10, (vpW - sw * scale) / 2);
+    bookingFlowState.ty = Math.max(10, (vpH - sh * scale) / 2);
+    applyBookingFlowTransform();
+  }
+
+  function renderBookingFlowInspector(trip) {
+    const el = document.getElementById("bookingFlowInspector");
+    if (!el) return;
+    const ref = ensureBookingSelection(trip);
+    bookingFlowState.selectedRef = ref;
+    if (!ref) {
+      el.innerHTML = `<div class="flow-inspector-row"><span class="muted-text">点击顶部按钮或流程图里的虚线卡片，即可添加交通、住宿或景区预约节点。</span></div>`;
+      return;
+    }
+    const [kind, rawIdx] = ref.split(":");
+    const idx = parseInt(rawIdx, 10);
+
+    if (kind === "transport" && trip.transports[idx]) {
+      const tr = trip.transports[idx];
+      const tone = getBookingStatusTone("transport", tr.status);
+      el.innerHTML = `
+        <div class="flow-inspector-row">
+          <div class="flow-inspector-info">
+            <h3 class="flow-inspector-title">
+              <span>🚄</span>
+              <span class="badge badge-teal">${escapeHtml(tr.type)}</span>
+              <span>${escapeHtml(tr.code)}</span>
+              <span class="badge ${tone === "ok" ? "badge-success" : "badge-amber"}">${escapeHtml(tr.status || "待预订")}</span>
+            </h3>
+            <div class="flow-inspector-chips">
+              <span class="flow-inspector-chip">🕒 ${escapeHtml(tr.time || "时间待填")}</span>
+              <span class="flow-inspector-chip">💺 ${escapeHtml(tr.seat || "座位/乘车说明待填")}</span>
+              <span class="flow-inspector-chip">🔖 订单号：${escapeHtml(tr.orderNo || "待填")}</span>
+            </div>
+          </div>
+          <div class="flow-inspector-actions">
+            <button class="btn btn-outline btn-sm" data-flow-toggle="transport:${idx}" type="button">🔄 切换状态</button>
+            <button class="btn btn-dark btn-sm" data-flow-edit="transport:${idx}" type="button">✏️ 修改详情</button>
+            <button class="btn btn-ghost btn-sm text-danger" data-flow-del="transport:${idx}" type="button">删除</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (kind === "stay" && trip.stays[idx]) {
+      const st = trip.stays[idx];
+      const tone = getBookingStatusTone("stay", st.status);
+      el.innerHTML = `
+        <div class="flow-inspector-row">
+          <div class="flow-inspector-info">
+            <h3 class="flow-inspector-title">
+              <span>🏨</span>
+              <span>${escapeHtml(st.name)}</span>
+              <span class="badge badge-soft">¥${Number(st.price || 0)}</span>
+              <span class="badge ${tone === "ok" ? "badge-success" : "badge-amber"}">${escapeHtml(st.status || "待预订")}</span>
+            </h3>
+            <div class="flow-inspector-chips">
+              ${st.address ? `<span class="flow-inspector-chip">📍 ${escapeHtml(st.address)}</span>` : ""}
+              <span class="flow-inspector-chip">📅 ${escapeHtml(st.dates || "日期待填")}</span>
+              <span class="flow-inspector-chip">🛏️ ${escapeHtml(st.roomType || "房型待填")}</span>
+              <span class="flow-inspector-chip">⚠️ ${escapeHtml(st.cancelRule || "退改规则待核对")}</span>
+              <span class="flow-inspector-chip">🔖 单号：${escapeHtml(st.orderNo || "待填")}</span>
+            </div>
+          </div>
+          <div class="flow-inspector-actions">
+            ${st.address ? `<a class="btn btn-teal-soft btn-sm" href="${formatAmapUrl(st.address)}" target="_blank" rel="noopener">🗺️ 地图导航 ↗</a>` : ""}
+            <button class="btn btn-outline btn-sm" data-flow-toggle="stay:${idx}" type="button">🔄 切换状态</button>
+            <button class="btn btn-dark btn-sm" data-flow-edit="stay:${idx}" type="button">✏️ 修改详情</button>
+            <button class="btn btn-ghost btn-sm text-danger" data-flow-del="stay:${idx}" type="button">删除</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (kind === "res" && trip.reservations[idx]) {
+      const r = trip.reservations[idx];
+      const tone = getBookingStatusTone("res", r.status);
+      el.innerHTML = `
+        <div class="flow-inspector-row">
+          <div class="flow-inspector-info">
+            <h3 class="flow-inspector-title">
+              <span>🎫</span>
+              <span>${escapeHtml(r.name)}</span>
+              <span class="badge ${tone === "ok" ? (r.status === "无需预约" ? "badge-teal" : "badge-success") : "badge-danger"}">${escapeHtml(r.status || "待预约")}</span>
+            </h3>
+            <div class="flow-inspector-chips">
+              <span class="flow-inspector-chip">⏰ 放号/截止：${escapeHtml(r.timing || "-")}</span>
+              <span class="flow-inspector-chip">📱 渠道：${escapeHtml(r.channel || "-")}</span>
+              <span class="flow-inspector-chip">🪪 要求：${escapeHtml(r.requirement || "-")}</span>
+            </div>
+          </div>
+          <div class="flow-inspector-actions">
+            <button class="btn btn-outline btn-sm" data-flow-toggle="res:${idx}" type="button">🔄 切换状态</button>
+            <button class="btn btn-dark btn-sm" data-flow-edit="res:${idx}" type="button">✏️ 修改详情</button>
+            <button class="btn btn-ghost btn-sm text-danger" data-flow-del="res:${idx}" type="button">删除</button>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  function renderBookingFlowchart(trip) {
+    const svgEl = document.getElementById("bookingFlowSvg");
+    const nodesEl = document.getElementById("bookingFlowNodes");
+    if (!svgEl || !nodesEl) return;
+
+    const selectedRef = ensureBookingSelection(trip);
+    bookingFlowState.selectedRef = selectedRef;
+    const onlyPending = bookingFlowState.onlyPending;
+
+    const outbound = [];
+    const localTransits = [];
+    const returnTransits = [];
+    trip.transports.forEach((tr, idx) => {
+      const bucket = classifyTransport(tr);
+      if (bucket === "return") returnTransits.push({ item: tr, idx });
+      else if (bucket === "local") localTransits.push({ item: tr, idx });
+      else outbound.push({ item: tr, idx });
+    });
+
+    const stays = trip.stays.map((st, idx) => ({ item: st, idx }));
+    const pendingRes = [];
+    const readyRes = [];
+    trip.reservations.forEach((r, idx) => {
+      if (getBookingStatusTone("res", r.status) === "ok") readyRes.push({ item: r, idx });
+      else pendingRes.push({ item: r, idx });
+    });
+
+    const svgShapes = [];
+    const htmlPieces = [];
+    const strokeColors = { ok: "#15803D", warn: "#E85541", hub: "#1E7A74", muted: "#94A3B8" };
+
+    const addArrow = (pts, tone = "muted", dashed = false, label = null, labelPos = null) => {
+      const color = strokeColors[tone] || strokeColors.muted;
+      const marker = tone === "ok" ? "url(#flowArrOk)" : tone === "warn" ? "url(#flowArrWarn)" : tone === "hub" ? "url(#flowArrHub)" : "url(#flowArrMuted)";
+      svgShapes.push(`<path d="${flowOrthoPath(pts)}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" ${dashed ? 'stroke-dasharray="7 5"' : ""} marker-end="${marker}" />`);
+      if (label && labelPos) {
+        const cls = tone === "warn" ? "is-warn" : tone === "ok" ? "is-ok" : tone === "hub" ? "is-hub" : "";
+        htmlPieces.push(`<div class="flow-edge-pill ${cls}" style="left:${labelPos.x}px;top:${labelPos.y}px;">${escapeHtml(label)}</div>`);
+      }
+    };
+
+    const addDiamond = (cx, cy, dw, dh, text, tone = "hub") => {
+      const fill = tone === "ok" ? "#ECFDF5" : tone === "warn" ? "#FFF5F2" : "#FFFFFF";
+      const stroke = tone === "ok" ? "#15803D" : tone === "warn" ? "#E85541" : "#1E7A74";
+      const hw = dw / 2;
+      const hh = dh / 2;
+      const ptsStr = `${cx},${cy - hh} ${cx + hw},${cy} ${cx},${cy + hh} ${cx - hw},${cy}`;
+      svgShapes.push(`<polygon points="${ptsStr}" fill="${fill}" stroke="${stroke}" stroke-width="2.2" filter="url(#flowShadow)" />`);
+      htmlPieces.push(`<div class="flow-diamond-label" style="left:${cx}px;top:${cy}px;width:${dw - 14}px;">${escapeHtml(text).replace(/\n/g, "<br>")}</div>`);
+    };
+
+    const cardNodeHtml = ({ x, y, w, h, ref, kindLabel, status, tone, title, subText, isDone }) => {
+      const dim = onlyPending && isDone ? "is-dimmed" : "";
+      const sel = selectedRef === ref ? "is-selected" : "";
+      const nodeCls = tone === "ok" ? "is-ok" : tone === "hub" ? "is-hub" : "is-warn";
+      const stCls = tone === "ok" ? "is-ok" : tone === "amber" ? "is-amber" : status === "无需预约" ? "is-neutral" : "is-warn";
+      return `
+        <div class="flow-node ${nodeCls} ${sel} ${dim}" data-flow-select="${ref}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;">
+          <div class="flow-node-top">
+            <span class="flow-node-kind">${escapeHtml(kindLabel)}</span>
+            <button class="flow-status-btn ${stCls}" data-flow-toggle="${ref}" type="button" title="点击一键切换状态">${escapeHtml(status)}</button>
+          </div>
+          <div class="flow-node-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
+          <div class="flow-node-bottom">
+            <span class="flow-node-meta" title="${escapeHtml(subText)}">${escapeHtml(subText)}</span>
+            <button class="btn btn-dark btn-xs" data-flow-edit="${ref}" type="button">改</button>
+          </div>
+        </div>
+      `;
+    };
+
+    // ===== Row 1（左 -> 右）：出发 -> 去程判断 -> 去程节点 -> 在杭双核心（住宿 <-> 市内通勤）=====
+    const startRect = { x: 22, y: 80, w: 130, h: 48 };
+    htmlPieces.push(`<div class="flow-capsule is-start" style="left:${startRect.x}px;top:${startRect.y}px;width:${startRect.w}px;height:${startRect.h}px;">🛫 ${escapeHtml(formatShortDate(trip.startDate, "出发"))}</div>`);
+
+    const d1 = { cx: 242, cy: 104, dw: 120, dh: 62 };
+    const outAllOk = outbound.length > 0 && outbound.every((o) => getBookingStatusTone("transport", o.item.status) === "ok");
+    addArrow([{ x: startRect.x + startRect.w, y: 104 }, { x: d1.cx - d1.dw / 2 - 4, y: 104 }], "hub");
+    addDiamond(d1.cx, d1.cy, d1.dw, d1.dh, "去程车票\n订妥了吗?", outAllOk ? "ok" : "warn");
+
+    const outX = 348;
+    const outW = 236;
+    const cardH = 92;
+    const gapY = 14;
+    const row1TopY = 58;
+    let outBottom = row1TopY + cardH;
+
+    if (outbound.length === 0) {
+      addArrow([{ x: d1.cx + d1.dw / 2, y: 104 }, { x: outX - 4, y: 104 }], "warn", true);
+      htmlPieces.push(`<button class="flow-node is-ghost" data-flow-add="outbound" type="button" style="left:${outX}px;top:${row1TopY}px;width:${outW}px;height:${cardH}px;">+ 添加去程高铁 / 航班</button>`);
+    } else {
+      outbound.forEach((entry, k) => {
+        const ny = row1TopY + k * (cardH + gapY);
+        const midY = ny + cardH / 2;
+        const tone = getBookingStatusTone("transport", entry.item.status);
+        if (k === 0) {
+          addArrow([{ x: d1.cx + d1.dw / 2, y: 104 }, { x: outX - 4, y: 104 }], tone, tone !== "ok");
+        } else {
+          addArrow([{ x: d1.cx + d1.dw / 2, y: 104 }, { x: d1.cx + d1.dw / 2 + 18, y: 104 }, { x: d1.cx + d1.dw / 2 + 18, y: midY }, { x: outX - 4, y: midY }], tone, tone !== "ok");
+        }
+        htmlPieces.push(cardNodeHtml({
+          x: outX, y: ny, w: outW, h: cardH,
+          ref: `transport:${entry.idx}`,
+          kindLabel: `🚄 ${entry.item.type}`,
+          status: entry.item.status || "待预订",
+          tone,
+          title: entry.item.code || "车次待填",
+          subText: `🕒 ${entry.item.time || "时间待填"}`,
+          isDone: tone === "ok"
+        }));
+        outBottom = ny + cardH;
+      });
+    }
+
+    // 在杭核心枢纽区（左：住宿大本营，右：市内通勤）
+    const hubZoneX = 636;
+    const hubZoneW = 482;
+    const hubZoneY = 20;
+    const stayX = 648;
+    const stayW = 212;
+    const localX = 892;
+    const localW = 210;
+    const hubStartY = 58;
+
+    addArrow(
+      [{ x: outX + outW, y: 104 }, { x: hubZoneX - 4, y: 104 }],
+      outAllOk ? "ok" : "warn",
+      !outAllOk,
+      "抵达入住",
+      { x: 610, y: 84 }
+    );
+
+    let stayBottom = hubStartY + cardH;
+    if (stays.length === 0) {
+      htmlPieces.push(`<button class="flow-node is-ghost" data-flow-add="stay" type="button" style="left:${stayX}px;top:${hubStartY}px;width:${stayW}px;height:${cardH}px;">+ 添加住宿酒店</button>`);
+    } else {
+      stays.forEach((entry, k) => {
+        const ny = hubStartY + k * (cardH + gapY);
+        if (k > 0) {
+          addArrow([{ x: stayX + stayW / 2, y: ny - gapY }, { x: stayX + stayW / 2, y: ny - 3 }], "hub");
+        }
+        const tone = getBookingStatusTone("stay", entry.item.status);
+        htmlPieces.push(cardNodeHtml({
+          x: stayX, y: ny, w: stayW, h: cardH,
+          ref: `stay:${entry.idx}`,
+          kindLabel: `🏨 住宿 ¥${Number(entry.item.price || 0)}`,
+          status: entry.item.status || "待预订",
+          tone: tone === "ok" ? "ok" : tone,
+          title: entry.item.name,
+          subText: `📅 ${entry.item.dates || entry.item.address || "点击看详情"}`,
+          isDone: tone === "ok"
+        }));
+        stayBottom = ny + cardH;
+      });
+    }
+
+    let localBottom = hubStartY + cardH;
+    if (localTransits.length === 0) {
+      htmlPieces.push(`<button class="flow-node is-ghost" data-flow-add="local" type="button" style="left:${localX}px;top:${hubStartY}px;width:${localW}px;height:${cardH}px;">+ 添加市内通勤</button>`);
+    } else {
+      localTransits.forEach((entry, k) => {
+        const ny = hubStartY + k * (cardH + gapY);
+        if (k > 0) {
+          addArrow([{ x: localX + localW / 2, y: ny - gapY }, { x: localX + localW / 2, y: ny - 3 }], "hub");
+        }
+        const tone = getBookingStatusTone("transport", entry.item.status);
+        htmlPieces.push(cardNodeHtml({
+          x: localX, y: ny, w: localW, h: cardH,
+          ref: `transport:${entry.idx}`,
+          kindLabel: `🚇 ${entry.item.type}`,
+          status: entry.item.status || "待预订",
+          tone: "hub",
+          title: entry.item.code,
+          subText: entry.item.seat || entry.item.time || "点击看通勤细节",
+          isDone: tone === "ok"
+        }));
+        localBottom = ny + cardH;
+      });
+    }
+
+    // 住宿与通勤之间横向虚线联动
+    svgShapes.push(`<line x1="${stayX + stayW}" y1="104" x2="${localX}" y2="104" stroke="#1E7A74" stroke-width="2" stroke-dasharray="4 4" />`);
+    htmlPieces.push(`<div class="flow-edge-pill is-hub" style="left:${Math.round((stayX + stayW + localX) / 2)}px;top:104px;">↔</div>`);
+
+    const hubBottom = Math.max(stayBottom, localBottom) + 16;
+    svgShapes.unshift(`<rect x="${hubZoneX}" y="${hubZoneY}" width="${hubZoneW}" height="${hubBottom - hubZoneY}" rx="18" fill="#F1F9F8" stroke="#B6DFDC" stroke-width="1.5" />`);
+    htmlPieces.push(`<div class="flow-zone-label is-hub" style="left:${hubZoneX + 14}px;top:${hubZoneY + 8}px;">📍 在杭双核心枢纽（住哪 + 怎么逛）</div>`);
+
+    const row1Bottom = Math.max(outBottom + 16, hubBottom);
+    const bridgeY = row1Bottom + 26;
+
+    // ===== Row 2（左 -> 右）：预约决策分流（红/绿两支路） -> 返程判断 -> 返程节点 -> 平安回家 =====
+    const row2Top = bridgeY + 30;
+    const laneX = 232;
+    const laneW = 508;
+    const resW = 230;
+    const resH = 88;
+    const resGapX = 18;
+    const resGapY = 18;
+
+    const layoutLane = (items, topY, laneKind) => {
+      const rows = Math.max(1, Math.ceil(items.length / 2));
+      const innerTop = topY + 34;
+      const cardsEnd = innerTop + rows * resH + (rows - 1) * resGapY;
+      const boxBottom = cardsEnd + 14;
+      const midY = Math.round((topY + boxBottom) / 2);
+
+      if (laneKind === "warn") {
+        svgShapes.unshift(`<rect x="${laneX}" y="${topY}" width="${laneW}" height="${boxBottom - topY}" rx="18" fill="#FFF7F5" stroke="#FECACA" stroke-width="1.5" stroke-dasharray="6 4" />`);
+        htmlPieces.push(`<div class="flow-zone-label is-warn" style="left:${laneX + 14}px;top:${topY + 8}px;">🔴 是 · 需抢号 / 提前预约支路（点击状态徽章过绿灯）</div>`);
+      } else {
+        svgShapes.unshift(`<rect x="${laneX}" y="${topY}" width="${laneW}" height="${boxBottom - topY}" rx="18" fill="#F0FDF6" stroke="#BBF7D0" stroke-width="1.5" />`);
+        htmlPieces.push(`<div class="flow-zone-label is-ok" style="left:${laneX + 14}px;top:${topY + 8}px;">🟢 否 · 已约妥 / 免预约直通支路</div>`);
+      }
+
+      if (items.length === 0) {
+        if (laneKind === "warn") {
+          htmlPieces.push(`<div class="flow-node is-clear-banner" style="left:${laneX + 16}px;top:${innerTop}px;width:${laneW - 32}px;height:${resH}px;">🎉 太棒了！全部景区预约与抢号都已搞定</div>`);
+        } else {
+          htmlPieces.push(`<button class="flow-node is-ghost" data-flow-add="res" type="button" style="left:${laneX + 16}px;top:${innerTop}px;width:${laneW - 32}px;height:${resH}px;">+ 添加免预约或已预约项目（左侧切换后也会流转到此）</button>`);
+        }
+        return { boxBottom, midY };
+      }
+
+      items.forEach((entry, i) => {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const nx = laneX + 15 + col * (resW + resGapX);
+        const ny = innerTop + row * (resH + resGapY);
+        const lineTone = laneKind === "warn" ? "warn" : "ok";
+        if (col === 1) {
+          addArrow([{ x: nx - resGapX, y: ny + resH / 2 }, { x: nx - 3, y: ny + resH / 2 }], lineTone);
+        } else if (row > 0) {
+          addArrow([{ x: nx + resW / 2, y: ny - resGapY }, { x: nx + resW / 2, y: ny - 3 }], lineTone);
+        }
+        const tone = getBookingStatusTone("res", entry.item.status);
+        htmlPieces.push(cardNodeHtml({
+          x: nx, y: ny, w: resW, h: resH,
+          ref: `res:${entry.idx}`,
+          kindLabel: `🎫 ${entry.item.timing || "需确认时间"}`,
+          status: entry.item.status || "待预约",
+          tone,
+          title: entry.item.name,
+          subText: `📱 ${entry.item.channel || entry.item.requirement || "点击查看要求"}`,
+          isDone: tone === "ok"
+        }));
+      });
+
+      return { boxBottom, midY };
+    };
+
+    const lane1 = layoutLane(pendingRes, row2Top, "warn");
+    const lane2Top = lane1.boxBottom + 16;
+    const lane2 = layoutLane(readyRes, lane2Top, "ok");
+
+    const d2 = { cx: 84, cy: Math.round((lane1.midY + lane2.midY) / 2), dw: 124, dh: 68 };
+    // 从上排在杭枢纽平滑折返到下排预约判断起点
+    addArrow(
+      [{ x: hubZoneX + hubZoneW / 2, y: hubBottom }, { x: hubZoneX + hubZoneW / 2, y: bridgeY }, { x: d2.cx, y: bridgeY }, { x: d2.cx, y: d2.cy - d2.dh / 2 - 4 }],
+      "hub",
+      false,
+      "安顿妥当 · 检查游玩预约分流",
+      { x: 480, y: bridgeY }
+    );
+    addDiamond(d2.cx, d2.cy, d2.dw, d2.dh, "景区/餐饮\n要预约吗?", pendingRes.length > 0 ? "warn" : "ok");
+
+    // 菱形 D2 分出上下两路箭头
+    const splitX = 188;
+    addArrow(
+      [{ x: d2.cx + d2.dw / 2, y: d2.cy - 10 }, { x: splitX, y: d2.cy - 10 }, { x: splitX, y: lane1.midY }, { x: laneX - 4, y: lane1.midY }],
+      "warn",
+      pendingRes.length > 0,
+      `⚠️ 是 (${pendingRes.length})`,
+      { x: splitX, y: Math.round((d2.cy + lane1.midY) / 2) }
+    );
+    addArrow(
+      [{ x: d2.cx + d2.dw / 2, y: d2.cy + 10 }, { x: splitX, y: d2.cy + 10 }, { x: splitX, y: lane2.midY }, { x: laneX - 4, y: lane2.midY }],
+      "ok",
+      false,
+      `✅ 免/已 (${readyRes.length})`,
+      { x: splitX, y: Math.round((d2.cy + lane2.midY) / 2) }
+    );
+
+    // ===== 右侧收尾链路：汇合 -> 返程判断 -> 返程车次 -> 平安到家 =====
+    const rightColX = 848;
+    const rightW = 270;
+    const rightCx = rightColX + rightW / 2;
+    const d3 = { cx: rightCx, cy: row2Top + 34, dw: 148, dh: 56 };
+    const collectorX = 776;
+    const retAllOk = returnTransits.length > 0 && returnTransits.every((o) => getBookingStatusTone("transport", o.item.status) === "ok");
+
+    addArrow([{ x: laneX + laneW, y: lane1.midY }, { x: collectorX, y: lane1.midY }, { x: collectorX, y: d3.cy }, { x: d3.cx - d3.dw / 2 - 4, y: d3.cy }], pendingRes.length > 0 ? "warn" : "ok", pendingRes.length > 0);
+    addArrow([{ x: laneX + laneW, y: lane2.midY }, { x: collectorX, y: lane2.midY }, { x: collectorX, y: d3.cy }, { x: d3.cx - d3.dw / 2 - 4, y: d3.cy }], "ok");
+    htmlPieces.push(`<div class="flow-edge-pill ${pendingRes.length > 0 ? "is-warn" : "is-ok"}" style="left:842px;top:${d3.cy}px;">游玩结束</div>`);
+
+    addDiamond(d3.cx, d3.cy, d3.dw, d3.dh, "返程交通\n出票了吗?", retAllOk ? "ok" : "warn");
+
+    const retStartY = d3.cy + d3.dh / 2 + 28;
+    let retBottom = retStartY + cardH;
+    if (returnTransits.length === 0) {
+      addArrow([{ x: d3.cx, y: d3.cy + d3.dh / 2 }, { x: rightCx, y: retStartY - 4 }], "warn", true);
+      htmlPieces.push(`<button class="flow-node is-ghost" data-flow-add="return" type="button" style="left:${rightColX}px;top:${retStartY}px;width:${rightW}px;height:${cardH}px;">+ 添加返程高铁 / 航班</button>`);
+    } else {
+      returnTransits.forEach((entry, k) => {
+        const ny = retStartY + k * (cardH + gapY);
+        const tone = getBookingStatusTone("transport", entry.item.status);
+        if (k === 0) {
+          addArrow([{ x: d3.cx, y: d3.cy + d3.dh / 2 }, { x: rightCx, y: ny - 4 }], tone, tone !== "ok");
+        } else {
+          addArrow([{ x: rightCx, y: ny - gapY }, { x: rightCx, y: ny - 4 }], tone, tone !== "ok");
+        }
+        htmlPieces.push(cardNodeHtml({
+          x: rightColX, y: ny, w: rightW, h: cardH,
+          ref: `transport:${entry.idx}`,
+          kindLabel: `🚄 ${entry.item.type}`,
+          status: entry.item.status || "待预订",
+          tone,
+          title: entry.item.code || "返程车次待填",
+          subText: `🕒 ${entry.item.time || "时间待填"}`,
+          isDone: tone === "ok"
+        }));
+        retBottom = ny + cardH;
+      });
+    }
+
+    const endY = retBottom + 28;
+    const endH = 44;
+    addArrow([{ x: rightCx, y: retBottom }, { x: rightCx, y: endY - 4 }], retAllOk ? "ok" : "hub", !retAllOk);
+    htmlPieces.push(`<div class="flow-capsule is-end" style="left:${rightColX + 18}px;top:${endY}px;width:${rightW - 36}px;height:${endH}px;">🏁 ${escapeHtml(formatShortDate(trip.endDate, "返程"))} 满载回忆回家</div>`);
+
+    bookingFlowState.stageW = 1140;
+    bookingFlowState.stageH = Math.max(lane2.boxBottom + 22, endY + endH + 22);
+
+    svgEl.setAttribute("viewBox", `0 0 ${bookingFlowState.stageW} ${bookingFlowState.stageH}`);
+    svgEl.innerHTML = `
+      <defs>
+        <filter id="flowShadow" x="-15%" y="-15%" width="130%" height="130%">
+          <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#18181B" flood-opacity="0.08" />
+        </filter>
+        <marker id="flowArrOk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#15803D" /></marker>
+        <marker id="flowArrWarn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#E85541" /></marker>
+        <marker id="flowArrHub" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1E7A74" /></marker>
+        <marker id="flowArrMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#94A3B8" /></marker>
+      </defs>
+      ${svgShapes.join("")}
+    `;
+    nodesEl.innerHTML = htmlPieces.join("");
+    renderBookingFlowInspector(trip);
+    applyBookingFlowTransform();
+  }
+
   function renderBookings(trip) {
+    // 切换流程/列表视图
+    const btnFlow = document.getElementById("btnBookingViewFlow");
+    const btnList = document.getElementById("btnBookingViewList");
+    const flowWrap = document.getElementById("bookingFlowWrap");
+    const listWrap = document.getElementById("bookingListWrap");
+    if (btnFlow && btnList && flowWrap && listWrap) {
+      btnFlow.classList.toggle("active", bookingViewMode === "flow");
+      btnList.classList.toggle("active", bookingViewMode === "list");
+      flowWrap.classList.toggle("hidden", bookingViewMode !== "flow");
+      listWrap.classList.toggle("hidden", bookingViewMode !== "list");
+    }
+
+    // 顶部流程进度汇总条
+    const statsBar = document.getElementById("bookingFlowStats");
+    if (statsBar) {
+      const trOk = trip.transports.filter((t) => getBookingStatusTone("transport", t.status) === "ok").length;
+      const stOk = trip.stays.filter((s) => getBookingStatusTone("stay", s.status) === "ok").length;
+      const resOk = trip.reservations.filter((r) => getBookingStatusTone("res", r.status) === "ok").length;
+      const pendingAll = (trip.transports.length - trOk) + (trip.stays.length - stOk) + (trip.reservations.length - resOk);
+      statsBar.innerHTML = `
+        <div class="flow-summary-pills">
+          <span class="flow-sum-pill ${trOk === trip.transports.length && trip.transports.length > 0 ? "is-ok" : "is-warn"}">🚄 大交通 ${trOk}/${trip.transports.length}</span>
+          <span class="flow-sum-pill ${stOk === trip.stays.length && trip.stays.length > 0 ? "is-ok" : "is-warn"}">🏨 住宿 ${stOk}/${trip.stays.length}</span>
+          <span class="flow-sum-pill ${resOk === trip.reservations.length && trip.reservations.length > 0 ? "is-ok" : "is-warn"}">🎫 景区预约 ${resOk}/${trip.reservations.length}</span>
+          <span class="flow-sum-pill ${pendingAll === 0 ? "is-ok" : "is-warn"}">${pendingAll === 0 ? "🎉 全流程已清零" : `⚡ 还剩 ${pendingAll} 项待搞定`}</span>
+        </div>
+        <button id="btnToggleFlowPending" class="btn ${bookingFlowState.onlyPending ? "btn-dark" : "btn-outline"} btn-sm flow-filter-btn" type="button">
+          ${bookingFlowState.onlyPending ? "👁️ 显示全部节点" : "⚡ 只高亮待办节点"}
+        </button>
+      `;
+    }
+
+    renderBookingFlowchart(trip);
+
     const tList = document.getElementById("transportList");
     if (trip.transports.length === 0) {
       tList.innerHTML = `<div class="empty-state">暂无大交通记录，点击右上角添加航班、高铁或通勤卡信息</div>`;
@@ -1723,7 +2306,7 @@
           <div class="item-card-actions">
             <button class="badge badge-btn ${tr.status === "已确认" || tr.status === "已出票" || tr.status === "已完成" ? "badge-success" : "badge-amber"}"
               data-toggle-transport-status="${idx}" type="button" title="点击切换状态">${escapeHtml(tr.status || "待预订")}</button>
-            <button class="btn btn-outline btn-xs" data-edit-transport="${idx}" type="button">编辑</button>
+            <button class="btn btn-dark btn-xs" data-edit-transport="${idx}" type="button">编辑</button>
             <button class="btn btn-ghost btn-xs text-danger" data-del-transport="${idx}" type="button">删</button>
           </div>
         </div>
@@ -1749,7 +2332,7 @@
           <div class="item-card-actions">
             <button class="badge badge-btn ${st.status === "已确认" || st.status === "已入住" ? "badge-success" : "badge-amber"}"
               data-toggle-stay-status="${idx}" type="button" title="点击切换状态">${escapeHtml(st.status || "待预订")}</button>
-            <button class="btn btn-outline btn-xs" data-edit-stay="${idx}" type="button">编辑</button>
+            <button class="btn btn-dark btn-xs" data-edit-stay="${idx}" type="button">编辑</button>
             <button class="btn btn-ghost btn-xs text-danger" data-del-stay="${idx}" type="button">删</button>
           </div>
         </div>
@@ -1773,7 +2356,7 @@
           <div class="item-card-actions">
             <button class="badge badge-btn ${r.status === "已预约" ? "badge-success" : r.status === "无需预约" ? "badge-soft" : "badge-danger"}"
               data-toggle-res-status="${idx}" type="button" title="点击切换预约状态">${escapeHtml(r.status || "待预约")}</button>
-            <button class="btn btn-outline btn-xs" data-edit-res="${idx}" type="button">编辑</button>
+            <button class="btn btn-dark btn-xs" data-edit-res="${idx}" type="button">编辑</button>
             <button class="btn btn-ghost btn-xs text-danger" data-del-res="${idx}" type="button">删</button>
           </div>
         </div>
@@ -1781,10 +2364,10 @@
     }
   }
 
-  function openTransportModal(editIdx = null) {
+  function openTransportModal(editIdx = null, defaultType = null) {
     const trip = currentTrip();
     const isEdit = editIdx !== null;
-    const tr = isEdit ? trip.transports[editIdx] : { type: "去程高铁", status: "待预订", code: "", time: "", seat: "", orderNo: "" };
+    const tr = isEdit ? trip.transports[editIdx] : { type: defaultType || "去程高铁", status: "待预订", code: "", time: "", seat: "", orderNo: "" };
     const types = ["去程高铁", "返程高铁", "去程航班", "返程航班", "市内主力通勤", "当地租车", "大巴 / 轮渡"];
     const typeList = types.includes(tr.type) ? types : [tr.type, ...types];
 
@@ -2336,6 +2919,11 @@
         renderMapOnly();
       }, 20);
     }
+    if (tabName === "bookings" && bookingViewMode === "flow") {
+      setTimeout(() => {
+        fitBookingFlow();
+      }, 20);
+    }
   }
 
   // ================= 事件绑定 =================
@@ -2689,10 +3277,169 @@
     if (btn) handleStopAction(btn.dataset.act, parseInt(btn.dataset.idx, 10));
   });
 
-  // 交通、住宿、预约事件
+  // 交通、住宿、预约事件（流程图交互 + 列表操作）
   document.getElementById("btnAddTransport").addEventListener("click", () => openTransportModal(null));
   document.getElementById("btnAddStay").addEventListener("click", () => openStayModal(null));
   document.getElementById("btnAddReservation").addEventListener("click", () => openReservationModal(null));
+
+  document.getElementById("btnBookingViewFlow").addEventListener("click", () => {
+    bookingViewMode = "flow";
+    renderBookings(currentTrip());
+    setTimeout(fitBookingFlow, 15);
+  });
+  document.getElementById("btnBookingViewList").addEventListener("click", () => {
+    bookingViewMode = "list";
+    renderBookings(currentTrip());
+  });
+
+  document.getElementById("bookingFlowStats").addEventListener("click", (e) => {
+    if (e.target.closest("#btnToggleFlowPending")) {
+      bookingFlowState.onlyPending = !bookingFlowState.onlyPending;
+      renderBookings(currentTrip());
+    }
+  });
+
+  function handleFlowActionTarget(target) {
+    const trip = currentTrip();
+    const toggleEl = target.closest("[data-flow-toggle]");
+    if (toggleEl) {
+      const [kind, rawIdx] = toggleEl.dataset.flowToggle.split(":");
+      const idx = parseInt(rawIdx, 10);
+      if (kind === "transport" && trip.transports[idx]) {
+        trip.transports[idx].status = cycleItem(TRANSPORT_STATUSES, trip.transports[idx].status);
+        showToast(`交通状态已切换为：${trip.transports[idx].status}`);
+      } else if (kind === "stay" && trip.stays[idx]) {
+        trip.stays[idx].status = cycleItem(STAY_STATUSES, trip.stays[idx].status);
+        showToast(`住宿状态已切换为：${trip.stays[idx].status}`);
+      } else if (kind === "res" && trip.reservations[idx]) {
+        trip.reservations[idx].status = cycleItem(RES_STATUSES, trip.reservations[idx].status);
+        showToast(`预约状态已切换为：${trip.reservations[idx].status}`);
+      }
+      bookingFlowState.selectedRef = `${kind}:${idx}`;
+      saveState();
+      renderAll();
+      return true;
+    }
+
+    const editEl = target.closest("[data-flow-edit]");
+    if (editEl) {
+      const [kind, rawIdx] = editEl.dataset.flowEdit.split(":");
+      const idx = parseInt(rawIdx, 10);
+      bookingFlowState.selectedRef = `${kind}:${idx}`;
+      if (kind === "transport") openTransportModal(idx);
+      else if (kind === "stay") openStayModal(idx);
+      else if (kind === "res") openReservationModal(idx);
+      return true;
+    }
+
+    const delEl = target.closest("[data-flow-del]");
+    if (delEl) {
+      const [kind, rawIdx] = delEl.dataset.flowDel.split(":");
+      const idx = parseInt(rawIdx, 10);
+      bookingFlowState.selectedRef = null;
+      if (kind === "transport" && trip.transports[idx]) {
+        const rm = trip.transports.splice(idx, 1)[0];
+        saveState(); renderAll();
+        showToast("已删除交通节点", () => trip.transports.splice(idx, 0, rm));
+      } else if (kind === "stay" && trip.stays[idx]) {
+        const rm = trip.stays.splice(idx, 1)[0];
+        saveState(); renderAll();
+        showToast("已删除住宿节点", () => trip.stays.splice(idx, 0, rm));
+      } else if (kind === "res" && trip.reservations[idx]) {
+        const rm = trip.reservations.splice(idx, 1)[0];
+        saveState(); renderAll();
+        showToast("已删除预约节点", () => trip.reservations.splice(idx, 0, rm));
+      }
+      return true;
+    }
+
+    const addEl = target.closest("[data-flow-add]");
+    if (addEl) {
+      const mode = addEl.dataset.flowAdd;
+      if (mode === "outbound") openTransportModal(null, "去程高铁");
+      else if (mode === "local") openTransportModal(null, "市内主力通勤");
+      else if (mode === "return") openTransportModal(null, "返程高铁");
+      else if (mode === "stay") openStayModal(null);
+      else if (mode === "res") openReservationModal(null);
+      return true;
+    }
+
+    const selEl = target.closest("[data-flow-select]");
+    if (selEl) {
+      bookingFlowState.selectedRef = selEl.dataset.flowSelect;
+      renderBookingFlowchart(trip);
+      return true;
+    }
+    return false;
+  }
+
+  document.getElementById("bookingFlowNodes").addEventListener("click", (e) => {
+    handleFlowActionTarget(e.target);
+  });
+
+  document.getElementById("bookingFlowInspector").addEventListener("click", (e) => {
+    handleFlowActionTarget(e.target);
+  });
+
+  // 流程图画布拖拽与缩放
+  const flowVp = document.getElementById("bookingFlowViewport");
+  let flowDrag = null;
+  flowVp.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".flow-node, button, a")) return;
+    flowVp.setPointerCapture(e.pointerId);
+    flowVp.classList.add("is-dragging");
+    flowDrag = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, startTx: bookingFlowState.tx, startTy: bookingFlowState.ty };
+  });
+  flowVp.addEventListener("pointermove", (e) => {
+    if (!flowDrag || flowDrag.pointerId !== e.pointerId) return;
+    bookingFlowState.tx = flowDrag.startTx + (e.clientX - flowDrag.startX);
+    bookingFlowState.ty = flowDrag.startTy + (e.clientY - flowDrag.startY);
+    applyBookingFlowTransform();
+  });
+  flowVp.addEventListener("pointerup", (e) => {
+    if (flowDrag && flowDrag.pointerId === e.pointerId) {
+      flowDrag = null;
+      flowVp.classList.remove("is-dragging");
+    }
+  });
+  flowVp.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const rect = flowVp.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const oldScale = bookingFlowState.scale;
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    const newScale = Math.max(0.42, Math.min(1.8, oldScale * factor));
+    if (Math.abs(newScale - oldScale) < 0.002) return;
+    bookingFlowState.tx = mx - ((mx - bookingFlowState.tx) / oldScale) * newScale;
+    bookingFlowState.ty = my - ((my - bookingFlowState.ty) / oldScale) * newScale;
+    bookingFlowState.scale = newScale;
+    applyBookingFlowTransform();
+  }, { passive: false });
+
+  document.getElementById("btnFlowZoomIn").addEventListener("click", () => {
+    const vp = document.getElementById("bookingFlowViewport");
+    const cx = (vp.clientWidth || 1000) / 2;
+    const cy = (vp.clientHeight || 600) / 2;
+    const oldS = bookingFlowState.scale;
+    const newS = Math.min(1.8, oldS * 1.18);
+    bookingFlowState.tx = cx - ((cx - bookingFlowState.tx) / oldS) * newS;
+    bookingFlowState.ty = cy - ((cy - bookingFlowState.ty) / oldS) * newS;
+    bookingFlowState.scale = newS;
+    applyBookingFlowTransform();
+  });
+  document.getElementById("btnFlowZoomOut").addEventListener("click", () => {
+    const vp = document.getElementById("bookingFlowViewport");
+    const cx = (vp.clientWidth || 1000) / 2;
+    const cy = (vp.clientHeight || 600) / 2;
+    const oldS = bookingFlowState.scale;
+    const newS = Math.max(0.42, oldS * 0.85);
+    bookingFlowState.tx = cx - ((cx - bookingFlowState.tx) / oldS) * newS;
+    bookingFlowState.ty = cy - ((cy - bookingFlowState.ty) / oldS) * newS;
+    bookingFlowState.scale = newS;
+    applyBookingFlowTransform();
+  });
+  document.getElementById("btnFlowFit").addEventListener("click", fitBookingFlow);
 
   document.getElementById("transportList").addEventListener("click", (e) => {
     const trip = currentTrip();
@@ -2897,9 +3644,13 @@
   });
 
   document.getElementById("btnPrint").addEventListener("click", () => window.print());
-  window.addEventListener("resize", () => { if (activeTab === "routes" && routeViewMode === "map") renderMapOnly(); });
+  window.addEventListener("resize", () => {
+    if (activeTab === "routes" && routeViewMode === "map") renderMapOnly();
+    if (activeTab === "bookings" && bookingViewMode === "flow") fitBookingFlow();
+  });
 
   // 初始化
   fitMapToDay(currentTrip(), currentTrip().days[0]);
   renderAll();
+  fitBookingFlow();
 })();
