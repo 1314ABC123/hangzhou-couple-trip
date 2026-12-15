@@ -16,7 +16,7 @@
           <div class="trip-switcher-row">
             <span class="brand-couple-pill">天豪＆紫薇</span>
             <select id="tripSelector" class="trip-selector" aria-label="切换行程"></select>
-            <button id="btnNewTrip" class="btn btn-outline btn-sm" type="button">+ 新建</button>
+            <button id="btnNewTrip" class="btn btn-dark btn-sm" type="button">+ 新建</button>
             <span id="saveIndicator" class="save-badge">已自动保存</span>
           </div>
           <p id="headerMeta" class="trip-meta-sub">加载中...</p>
@@ -227,7 +227,7 @@
                   <h2 class="bento-card-h2">✨ 出发前最后核对（点击可直达对应板块）</h2>
                 </div>
                 <div class="header-btn-group">
-                  <button id="btnResetSample" class="btn btn-ghost btn-xs" type="button">载入默认元旦杭州方案</button>
+                  <button id="btnResetSample" class="btn btn-outline btn-xs" type="button">载入默认元旦杭州方案</button>
                   <button id="btnDeleteTrip" class="btn btn-ghost btn-xs text-danger" type="button">删除当前行程</button>
                 </div>
               </div>
@@ -248,7 +248,7 @@
                 <button id="btnViewMap" class="seg-btn active" type="button">🗺️ 线路地图</button>
                 <button id="btnViewList" class="seg-btn" type="button">📋 列表视图</button>
               </div>
-              <button id="btnAddDay" class="btn btn-outline btn-sm" type="button">+ 加一天</button>
+              <button id="btnAddDay" class="btn btn-dark btn-sm" type="button">+ 加一天</button>
               <button id="btnOpenAddStop" class="btn btn-primary btn-sm" type="button">+ 加一站</button>
             </div>
           </div>
@@ -275,7 +275,8 @@
 
               <!-- 左上角图例 & 底图模式切换 -->
               <div class="map-mode-bar">
-                <button id="btnMapStyleReal" class="map-pill-btn active" type="button">🛰️ 实景地图</button>
+                <button id="btnMapStyleReal" class="map-pill-btn active" type="button">🗺️ 高清地图</button>
+                <button id="btnMapStyleSat" class="map-pill-btn" type="button">🛰️ 卫星实景</button>
                 <button id="btnMapStyleSketch" class="map-pill-btn" type="button">🎨 手账底图</button>
               </div>
 
@@ -409,7 +410,7 @@
             <div class="card">
               <div class="card-header-row">
                 <h2 class="card-title">🎁 伴手礼 & 情侣纪念品</h2>
-                <button id="btnAddSouvenir" class="btn btn-outline btn-sm" type="button">+ 添加采购项</button>
+                <button id="btnAddSouvenir" class="btn btn-dark btn-sm" type="button">+ 添加采购项</button>
               </div>
               <div id="souvenirList" class="stack-list"></div>
             </div>
@@ -424,7 +425,7 @@
               <p class="section-desc">支持随时修改预算上限与每一笔花销明细，并支持自定义支出分类（仅记花销与余额，不做繁琐分账）。</p>
             </div>
             <div class="header-btn-group">
-              <button id="btnEditBudgetLimit" class="btn btn-outline" type="button">修改总预算</button>
+              <button id="btnEditBudgetLimit" class="btn btn-dark btn-sm" type="button">修改总预算</button>
               <button id="btnOpenAddExpense" class="btn btn-primary" type="button">+ 记一笔花销</button>
             </div>
           </div>
@@ -495,7 +496,7 @@
             <div class="card">
               <div class="card-header-row">
                 <h2 class="card-title">✅ 行前必办事项</h2>
-                <button id="btnAddTodo" class="btn btn-outline btn-sm" type="button">+ 添加待办</button>
+                <button id="btnAddTodo" class="btn btn-dark btn-sm" type="button">+ 添加待办</button>
               </div>
               <div id="todoList" class="check-list"></div>
             </div>
@@ -503,7 +504,7 @@
             <div class="card">
               <div class="card-header-row">
                 <h2 class="card-title">💖 双人愿望单 & 必做小事</h2>
-                <button id="btnAddWish" class="btn btn-outline btn-sm" type="button">+ 添加心愿</button>
+                <button id="btnAddWish" class="btn btn-dark btn-sm" type="button">+ 添加心愿</button>
               </div>
               <div id="wishList" class="check-list"></div>
             </div>
