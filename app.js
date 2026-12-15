@@ -754,7 +754,7 @@
       for (let ty = tyMin; ty <= tyMax; ty++) {
         const srv = ((tx + ty) % 4) + 1;
         const baseSrc = styleTag === "sat"
-          ? `https://webst0${srv}.is.autonavi.com/appmaptile?style=6&x=${tx}&y=${ty}&z=${tileZ}`
+          ? `https://wprd0${srv}.is.autonavi.com/appmaptile?lang=zh_cn&style=6&x=${tx}&y=${ty}&z=${tileZ}`
           : `https://wprd0${srv}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scl=2&style=7&x=${tx}&y=${ty}&z=${tileZ}`;
         const lblSrc = `https://webrd0${srv}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&ltype=4&x=${tx}&y=${ty}&z=${tileZ}`;
         needed.set(`${styleTag}_b_${tileZ}_${tx}_${ty}`, { tx, ty, src: baseSrc, zIndex: 1 });
@@ -780,6 +780,7 @@
         img.className = "map-tile-img";
         img.dataset.key = key;
         img.alt = "";
+        img.referrerPolicy = "no-referrer";
         img.src = src;
         img.onerror = () => { img.style.display = "none"; };
         layer.appendChild(img);
