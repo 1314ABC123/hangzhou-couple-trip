@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>双人旅行计划 & 路线规划手账</title>
+  <title>天豪＆紫薇</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -11,11 +11,12 @@
     <!-- 顶部总览栏 -->
     <header class="topbar">
       <div class="topbar-left">
-        <div class="brand-badge" aria-hidden="true">🧭</div>
+        <div class="brand-badge" aria-hidden="true">💖</div>
         <div class="trip-title-wrap">
           <div class="trip-switcher-row">
+            <span class="brand-couple-pill">天豪＆紫薇</span>
             <select id="tripSelector" class="trip-selector" aria-label="切换行程"></select>
-            <button id="btnNewTrip" class="btn btn-ghost btn-sm" type="button">+ 新建行程</button>
+            <button id="btnNewTrip" class="btn btn-ghost btn-sm" type="button">+ 新建</button>
             <span id="saveIndicator" class="save-badge">已自动保存</span>
           </div>
           <p id="headerMeta" class="trip-meta-sub">加载中...</p>
@@ -24,31 +25,31 @@
 
       <div class="topbar-stats">
         <div class="stat-pill">
-          <span class="stat-label">行程跨度</span>
+          <span class="stat-label">跨度</span>
           <strong id="statDays">-</strong>
         </div>
         <div class="stat-pill">
-          <span class="stat-label">打卡进度</span>
+          <span class="stat-label">已打卡</span>
           <strong id="statProgress">0/0</strong>
         </div>
         <div class="stat-pill">
-          <span class="stat-label">已记花销</span>
+          <span class="stat-label">已花销</span>
           <strong id="statBudget">¥0</strong>
         </div>
         <div class="stat-pill">
-          <span class="stat-label">打包完成</span>
+          <span class="stat-label">行李</span>
           <strong id="statPacking">0%</strong>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <button id="btnCopyText" class="btn btn-outline btn-sm" type="button" title="生成文字版行程单方便发微信">复制文字版</button>
-        <button id="btnExportJson" class="btn btn-outline btn-sm" type="button" title="导出 JSON 文件给对象导入">导出分享</button>
-        <label class="btn btn-outline btn-sm file-upload-label" title="导入对方发来的 JSON 行程文件">
-          导入行程
+        <button id="btnCopyText" class="btn btn-outline btn-sm" type="button" title="生成文字版发微信">复制文字版</button>
+        <button id="btnExportJson" class="btn btn-outline btn-sm" type="button" title="导出 JSON 给对方导入">导出同步</button>
+        <label class="btn btn-outline btn-sm file-upload-label" title="导入对方的 JSON 文件">
+          导入
           <input id="inputImportJson" type="file" accept=".json" hidden />
         </label>
-        <button id="btnPrint" class="btn btn-primary btn-sm" type="button">打印 / 存PDF</button>
+        <button id="btnPrint" class="btn btn-primary btn-sm" type="button">存PDF</button>
       </div>
     </header>
 
@@ -57,20 +58,20 @@
       <!-- 侧边导航 -->
       <nav class="sidebar" aria-label="功能模块导航">
         <button class="nav-item active" data-tab="overview" type="button">
-          <span class="nav-icon">🗺️</span>
+          <span class="nav-icon">✨</span>
           <span>行程总览 & 档案</span>
         </button>
         <button class="nav-item" data-tab="routes" type="button">
-          <span class="nav-icon">🧭</span>
-          <span>每日路线 & 路型</span>
+          <span class="nav-icon">🗺️</span>
+          <span>每日路线图</span>
         </button>
         <button class="nav-item" data-tab="bookings" type="button">
-          <span class="nav-icon">🏨</span>
+          <span class="nav-icon">🎫</span>
           <span>交通 · 住宿 · 预约</span>
         </button>
         <button class="nav-item" data-tab="foodshop" type="button">
           <span class="nav-icon">🍜</span>
-          <span>美食探店 & 伴手礼</span>
+          <span>吃喝探店 & 伴手礼</span>
         </button>
         <button class="nav-item" data-tab="budget" type="button">
           <span class="nav-icon">💰</span>
@@ -87,7 +88,7 @@
 
         <div class="sidebar-card">
           <div class="sidebar-card-header">
-            <span class="sidebar-card-title">💡 我们的出行约定</span>
+            <span class="sidebar-card-title">💡 双人小约定</span>
             <button id="btnManageTips" class="btn btn-ghost btn-xs" type="button">编辑</button>
           </div>
           <p id="coupleTipText" class="sidebar-card-text">加载中...</p>
@@ -99,139 +100,205 @@
 
       <!-- 内容区 -->
       <main class="main-content">
-        <!-- 1. 行程总览 & 档案 -->
+        <!-- 1. 行程总览（年轻化 Bento 潮酷手账看板） -->
         <section id="tab-overview" class="tab-panel active">
-          <div class="section-header">
-            <div>
-              <h1>行程总览 & 双人档案</h1>
-              <p class="section-desc">所有文本框修改后均会<strong>自动实时保存</strong>到本地。先定好酒店据点、彼此忌口与应急信息，出发更从容。</p>
+          <!-- Hero 双人登机牌封面 -->
+          <div class="hero-board">
+            <div class="hero-board-bg"></div>
+            <div class="hero-main">
+              <div class="hero-tags-row">
+                <span class="hero-chip hero-chip-glass" id="ovHeroDestinationBadge">📍 浙江 · 杭州</span>
+                <span class="hero-chip hero-chip-glass" id="ovHeroStyleBadge">✨ 跨年仪式感</span>
+                <button class="hero-chip hero-chip-edit" id="btnQuickEditProfile" type="button">✏️ 修改封面/日期/称呼</button>
+              </div>
+
+              <h1 class="hero-title" id="ovHeroTitle">加载中...</h1>
+
+              <div class="boarding-strip">
+                <div class="boarding-endpoint">
+                  <span class="boarding-code">ARRIVE</span>
+                  <strong id="ovHeroStartLabel">12/31 晚</strong>
+                </div>
+                <div class="boarding-bridge">
+                  <span class="boarding-line"></span>
+                  <span class="boarding-plane" id="ovHeroSpanBadge">✈️ 4天3晚</span>
+                  <span class="boarding-line"></span>
+                </div>
+                <div class="boarding-endpoint">
+                  <span class="boarding-code">LEAVE</span>
+                  <strong id="ovHeroEndLabel">01/03 午</strong>
+                </div>
+              </div>
+
+              <div class="hero-bottom-bar">
+                <div class="couple-avatars-pill">
+                  <span class="avatar-tag avatar-a" id="ovBadgeA">🧑 天豪</span>
+                  <span class="avatar-heart">♥</span>
+                  <span class="avatar-tag avatar-b" id="ovBadgeB">👧 紫薇</span>
+                </div>
+                <div class="hotel-anchor-pill">
+                  <span>🏨 落脚据点：</span>
+                  <strong id="ovHeroHotelText">杭州市拱墅区环城西路92号</strong>
+                  <a id="ovHotelMapLink" class="hero-map-link" href="#" target="_blank" rel="noopener">看地图 ↗</a>
+                </div>
+              </div>
             </div>
-            <div class="header-btn-group">
-              <button id="btnSaveOverview" class="btn btn-outline btn-sm" type="button">立即确认保存</button>
+
+            <div class="hero-side-ticket">
+              <span class="ticket-kicker">COUNTDOWN</span>
+              <div class="ticket-countdown" id="ovHeroCountdown">-</div>
+              <p class="ticket-sub" id="ovHeroCountdownSub">准备出发</p>
+              <button id="btnJumpToMap" class="btn btn-ticket-cta" type="button">🗺️ 直接看每日线路图 →</button>
             </div>
           </div>
 
-          <div class="grid-2">
-            <div class="card">
-              <h2 class="card-title">📌 基本信息与情侣设置（改完自动保存）</h2>
-              <form id="overviewForm" class="form-grid">
-                <div class="form-field span-2">
-                  <label for="ovTitle">行程名称</label>
-                  <input id="ovTitle" type="text" placeholder="例如：杭州元旦 · 跨年4天3晚" required />
-                </div>
-                <div class="form-field">
-                  <label for="ovDestination">目的地城市 / 区域</label>
-                  <input id="ovDestination" type="text" placeholder="例如：浙江 · 杭州" />
-                </div>
-                <div class="form-field">
-                  <label for="ovStyle">出行节奏与主题</label>
-                  <select id="ovStyle">
-                    <option value="慢游度假">慢游度假（每天1-2个主景点）</option>
-                    <option value="跨年仪式感">跨年仪式感（看日落/夜景/慢慢逛）</option>
-                    <option value="自然自驾">自然自驾（沿途风景优先）</option>
-                    <option value="城市漫步">城市漫步（CityWalk + 探店）</option>
-                    <option value="美食打卡">美食打卡（吃遍地道风味）</option>
-                    <option value="纪念日浪漫">纪念日浪漫（仪式感优先）</option>
-                    <option value="特种兵高效">特种兵高效（高密度打卡）</option>
-                  </select>
-                </div>
-                <div class="form-field">
-                  <label for="ovStartDate">出发 / 抵达日期</label>
-                  <input id="ovStartDate" type="date" />
-                </div>
-                <div class="form-field">
-                  <label for="ovEndDate">返程 / 离开日期</label>
-                  <input id="ovEndDate" type="date" />
-                </div>
-                <div class="form-field">
-                  <label for="ovPartnerA">我的称呼</label>
-                  <input id="ovPartnerA" type="text" placeholder="例如：我" />
-                </div>
-                <div class="form-field">
-                  <label for="ovPartnerB">对象的称呼</label>
-                  <input id="ovPartnerB" type="text" placeholder="例如：对象" />
-                </div>
-                <div class="form-field span-2">
-                  <label for="ovHotelBase">
-                    🏨 住宿大本营 / 出发锚点地址
-                    <a id="ovHotelMapLink" class="inline-link" href="#" target="_blank" rel="noopener">高德地图查看周边 ↗</a>
-                  </label>
-                  <input id="ovHotelBase" type="text" placeholder="例如：杭州市拱墅区环城西路92号" />
-                </div>
-                <div class="form-field">
-                  <label for="ovWeather">当地天气与穿衣提示</label>
-                  <input id="ovWeather" type="text" placeholder="例如：0~11°C 湿冷，洋葱穿搭+围巾" />
-                </div>
-                <div class="form-field">
-                  <label for="ovBudgetLimit">双人总预算目标 (元)</label>
-                  <input id="ovBudgetLimit" type="number" min="0" step="100" placeholder="例如：4500" />
-                </div>
-                <div class="form-field span-2">
-                  <label for="ovPreferences">🍽️ 双方饮食忌口 / 拍照与体力偏好</label>
-                  <textarea id="ovPreferences" rows="2" placeholder="例如：忌口/辣度偏好、不爱早起或愿意早起祈福、走累了随时找咖啡馆休息"></textarea>
-                </div>
-                <div class="form-field span-2">
-                  <label for="ovEmergency">🆘 应急与安全备忘（酒店电话 / 紧急联系人 / 保险单号 / 走散汇合点）</label>
-                  <textarea id="ovEmergency" rows="2" placeholder="例如：酒店前台电话；双方家长电话；走散先在酒店大堂或地铁武林门站汇合"></textarea>
-                </div>
-              </form>
+          <!-- Bento 潮流信息格子 -->
+          <div class="bento-grid">
+            <!-- Bento 1: 路线 & 进度胶囊 -->
+            <div class="bento-card bento-peach">
+              <div class="bento-head">
+                <span class="bento-eyebrow">ROUTE PULSE</span>
+                <button class="btn btn-ghost btn-xs" data-goto-tab="routes" type="button">去地图 →</button>
+              </div>
+              <div class="bento-big-stat" id="ovBentoStops">0 站</div>
+              <p class="bento-sub" id="ovBentoStopsSub">每天行程均可地图放大拖拽</p>
+              <div class="bento-day-chips" id="ovBentoDayChips"></div>
             </div>
 
-            <div class="card">
-              <h2 class="card-title">📊 行程全局仪表盘</h2>
-              <div class="dashboard-metrics">
-                <div class="metric-box">
-                  <span class="metric-label">行程跨度 / 天数卡片</span>
-                  <strong id="ovMetricDays" class="metric-value">-</strong>
-                </div>
-                <div class="metric-box">
-                  <span class="metric-label">路线节点 / 预估花费</span>
-                  <strong id="ovMetricStops" class="metric-value">0 个</strong>
-                </div>
-                <div class="metric-box">
-                  <span class="metric-label">交通 · 住宿 · 预约项</span>
-                  <strong id="ovMetricBookings" class="metric-value">0 / 0 / 0</strong>
-                </div>
-                <div class="metric-box">
-                  <span class="metric-label">预算剩余额度</span>
-                  <strong id="ovMetricRemaining" class="metric-value">¥0</strong>
-                </div>
+            <!-- Bento 2: 预算余额视觉卡 -->
+            <div class="bento-card bento-mint">
+              <div class="bento-head">
+                <span class="bento-eyebrow">BUDGET VIBE</span>
+                <button class="btn btn-ghost btn-xs" id="btnOverviewEditBudget" type="button">改预算</button>
               </div>
+              <div class="bento-big-stat" id="ovMetricRemaining">¥0</div>
+              <p class="bento-sub" id="ovBentoBudgetSub">总预算 ¥0 · 已花 ¥0</p>
+              <div class="bento-progress-track">
+                <div class="bento-progress-fill" id="ovBentoBudgetBar"></div>
+              </div>
+            </div>
 
-              <div class="sub-block">
-                <h3>✨ 行前规划完整度体检</h3>
-                <ul id="readinessList" class="readiness-list"></ul>
+            <!-- Bento 3: 天气穿搭卡（点开即改） -->
+            <div class="bento-card bento-sky">
+              <div class="bento-head">
+                <span class="bento-eyebrow">OOTD & WEATHER</span>
+                <button class="btn btn-ghost btn-xs" id="btnEditWeatherCard" type="button">✏️ 修改</button>
               </div>
+              <div class="bento-title-sm">🧥 冬日穿搭 & 天气贴士</div>
+              <p class="bento-body-text" id="ovBentoWeather">-</p>
+            </div>
 
-              <div class="sub-block danger-zone">
-                <button id="btnResetSample" class="btn btn-ghost btn-xs" type="button">载入《元旦杭州》官方默认模板</button>
-                <button id="btnDeleteTrip" class="btn btn-ghost btn-xs text-danger" type="button">删除当前行程</button>
+            <!-- Bento 4: 预约 & 待办实时提醒 -->
+            <div class="bento-card bento-butter">
+              <div class="bento-head">
+                <span class="bento-eyebrow">DON'T FORGET</span>
+                <button class="btn btn-ghost btn-xs" data-goto-tab="bookings" type="button">去查看 →</button>
               </div>
+              <div class="bento-title-sm">🎫 关键预约 & 出发进度</div>
+              <div class="bento-mini-pills" id="ovBentoAlarms"></div>
+            </div>
+
+            <!-- Bento 5 (宽卡): 我们的偏好忌口 & 应急汇合点 -->
+            <div class="bento-card bento-span-2 bento-cream">
+              <div class="bento-head">
+                <div>
+                  <span class="bento-eyebrow">COUPLE NOTES & SOS</span>
+                  <h2 class="bento-card-h2">💬 我们的旅行共识 · 忌口 · 应急汇合点</h2>
+                </div>
+                <button class="btn btn-outline btn-sm" id="btnEditNotesCard" type="button">✏️ 编辑偏好与应急信息</button>
+              </div>
+              <div class="bento-notes-split">
+                <div class="bento-note-block">
+                  <span class="note-tag">🍽️ 吃喝偏好 & 游玩节奏</span>
+                  <p id="ovBentoPrefs">-</p>
+                </div>
+                <div class="bento-note-block">
+                  <span class="note-tag">🆘 应急备忘 & 走散汇合点</span>
+                  <p id="ovBentoEmergency">-</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bento 6 (宽卡): 行前体检 & 快速切换 -->
+            <div class="bento-card bento-span-2 bento-white">
+              <div class="bento-head">
+                <div>
+                  <span class="bento-eyebrow">READY CHECK</span>
+                  <h2 class="bento-card-h2">✨ 出发前最后核对（点击可直达对应板块）</h2>
+                </div>
+                <div class="header-btn-group">
+                  <button id="btnResetSample" class="btn btn-ghost btn-xs" type="button">载入默认元旦杭州方案</button>
+                  <button id="btnDeleteTrip" class="btn btn-ghost btn-xs text-danger" type="button">删除当前行程</button>
+                </div>
+              </div>
+              <ul id="readinessList" class="readiness-chips"></ul>
             </div>
           </div>
         </section>
 
-        <!-- 2. 路线与路型规划 -->
+        <!-- 2. 每日路线图（真·可放大缩小交互地图路线） -->
         <section id="tab-routes" class="tab-panel">
-          <div class="section-header">
+          <div class="section-header compact-header">
             <div>
-              <h1>每日路线与“路型”精细规划</h1>
-              <p class="section-desc">所有节点均可编辑、上下排序、跨天移动、复制，遇到天气或排队变化还能一键启用 Plan B。</p>
+              <h1>每日线路图</h1>
+              <p class="section-desc" id="routeSubtitle">可滚轮/手势放大缩小、拖拽看全城路线，点击任意序号气泡即可查看并编辑站点详情。</p>
             </div>
             <div class="header-btn-group">
-              <button id="btnAddDay" class="btn btn-outline" type="button">+ 增加一天</button>
-              <button id="btnOpenAddStop" class="btn btn-primary" type="button">+ 添加路线节点</button>
+              <div class="segmented-control" role="group" aria-label="视图切换">
+                <button id="btnViewMap" class="seg-btn active" type="button">🗺️ 线路地图</button>
+                <button id="btnViewList" class="seg-btn" type="button">📋 列表视图</button>
+              </div>
+              <button id="btnAddDay" class="btn btn-outline btn-sm" type="button">+ 加一天</button>
+              <button id="btnOpenAddStop" class="btn btn-primary btn-sm" type="button">+ 加一站</button>
             </div>
           </div>
 
           <!-- 日期切换条 -->
           <div id="dayTabsBar" class="day-tabs-bar"></div>
 
-          <!-- 当日路型摘要栏 -->
+          <!-- 当日精简信息条 -->
           <div id="daySummaryBar" class="day-summary-bar"></div>
 
-          <!-- 路线时间轴列表 -->
-          <div id="routeTimeline" class="route-timeline"></div>
+          <!-- 交互式线路地图主容器 -->
+          <div id="routeMapSection" class="route-map-shell">
+            <div id="routeMapViewport" class="map-viewport">
+              <!-- 底图瓦片层 + 手账插画兜底底图 -->
+              <div id="mapTileLayer" class="map-tile-layer"></div>
+              <svg id="mapSketchSvg" class="map-sketch-svg"></svg>
+              <!-- 路线连线 SVG 层 -->
+              <svg id="mapRouteSvg" class="map-route-svg"></svg>
+              <!-- 站点/酒店标记层 -->
+              <div id="mapMarkerLayer" class="map-marker-layer"></div>
+
+              <!-- 地图顶部状态条（选点模式提示等） -->
+              <div id="mapTopOverlay" class="map-top-overlay hidden"></div>
+
+              <!-- 左上角图例 & 底图模式切换 -->
+              <div class="map-mode-bar">
+                <button id="btnMapStyleReal" class="map-pill-btn active" type="button">🛰️ 实景地图</button>
+                <button id="btnMapStyleSketch" class="map-pill-btn" type="button">🎨 手账底图</button>
+              </div>
+
+              <!-- 右下角缩放与定位控件 -->
+              <div class="map-controls">
+                <button id="btnZoomIn" class="map-ctrl-btn" type="button" title="放大">+</button>
+                <span id="mapZoomBadge" class="map-zoom-label">14x</span>
+                <button id="btnZoomOut" class="map-ctrl-btn" type="button" title="缩小">−</button>
+                <button id="btnMapFit" class="map-ctrl-btn map-ctrl-wide" type="button" title="缩放至查看当天全部站点">全览</button>
+                <button id="btnMapHotel" class="map-ctrl-btn map-ctrl-wide" type="button" title="定位到酒店">🏨</button>
+                <button id="btnMapFullscreen" class="map-ctrl-btn map-ctrl-wide" type="button" title="全屏/退出全屏">⛶</button>
+              </div>
+
+              <!-- 点击站点后滑出的轻量化详情卡 -->
+              <div id="mapInspectorCard" class="map-inspector hidden"></div>
+            </div>
+
+            <!-- 地图下方地铁线式快速站点条 -->
+            <div id="mapMetroStrip" class="metro-strip"></div>
+          </div>
+
+          <!-- 备选列表视图（默认隐藏，点击“列表视图”切换） -->
+          <div id="routeTimeline" class="route-timeline hidden"></div>
         </section>
 
         <!-- 3. 大交通、住宿与景区预约 -->
@@ -280,7 +347,7 @@
         <section id="tab-foodshop" class="tab-panel">
           <div class="section-header">
             <div>
-              <h1>美食探店 & 伴手礼采购清单</h1>
+              <h1>吃喝探店 & 伴手礼采购清单</h1>
               <p class="section-desc">吃什么、要不要提前线上取号、离酒店远不远、伴手礼送给谁、门店寄快递还是手提，全都支持随时改。</p>
             </div>
           </div>
@@ -360,13 +427,13 @@
           <div class="section-header">
             <div>
               <h1>行李打包 & 责任分工清单</h1>
-              <p class="section-desc">点击物品右侧的<strong>负责人徽章</strong>即可 1 秒切换“我带 / 对象带 / 各自带”；每件物品名称与分类也都可修改。</p>
+              <p class="section-desc">点击物品右侧的<strong>负责人徽章</strong>即可 1 秒切换“天豪带 / 紫薇带 / 各自带”；每件物品名称与分类也都可修改。</p>
             </div>
             <div class="header-btn-group">
               <select id="packingOwnerFilter" class="select-sm" aria-label="按负责人筛选">
                 <option value="all">全部物品</option>
-                <option value="A">我负责带</option>
-                <option value="B">对象负责带</option>
+                <option value="A">天豪负责带</option>
+                <option value="B">紫薇负责带</option>
                 <option value="both">各自都要带</option>
                 <option value="unchecked">只看未打包</option>
               </select>
