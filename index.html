@@ -301,45 +301,83 @@
           <div id="routeTimeline" class="route-timeline hidden"></div>
         </section>
 
-        <!-- 3. 大交通、住宿与景区预约 -->
+        <!-- 3. 大交通、住宿与景区预约（交互式全链路流程图） -->
         <section id="tab-bookings" class="tab-panel">
           <div class="section-header">
             <div>
-              <h1>大交通、住宿与景区预约看板</h1>
-              <p class="section-desc">每一条订单与预约提醒都可以直接点击修改或一键切换状态，出发前逐项核对。</p>
+              <h1>交通 · 住宿 · 预约全链路流程图</h1>
+              <p class="section-desc">从出发买票 → 抵达入住 → 在杭通勤 → 景区抢号分流 → 返程回家，点选任意节点都能改状态或修改详情。</p>
+            </div>
+            <div class="bookings-toolbar-actions">
+              <div class="segmented-control" role="tablist" aria-label="交通住宿视图切换">
+                <button id="btnBookingViewFlow" class="seg-btn active" type="button">🔀 流程图</button>
+                <button id="btnBookingViewList" class="seg-btn" type="button">📋 详情清单</button>
+              </div>
+              <button id="btnAddTransport" class="btn btn-dark btn-sm" type="button">+ 添加交通</button>
+              <button id="btnAddStay" class="btn btn-dark btn-sm" type="button">+ 添加住宿</button>
+              <button id="btnAddReservation" class="btn btn-primary btn-sm" type="button">+ 添加预约</button>
             </div>
           </div>
 
-          <div class="grid-2">
-            <!-- 大交通 -->
-            <div class="card">
-              <div class="card-header-row">
-                <h2 class="card-title">🚄 城际大交通 & 通勤卡</h2>
-                <button id="btnAddTransport" class="btn btn-outline btn-sm" type="button">+ 添加交通</button>
+          <!-- 流程节点进度汇总条 -->
+          <div id="bookingFlowStats" class="flow-summary-bar"></div>
+
+          <!-- 默认视图：交互式出行流程图画布 -->
+          <div id="bookingFlowWrap" class="flow-workspace">
+            <div class="flow-canvas-shell">
+              <div class="flow-top-bar">
+                <div class="flow-legend">
+                  <span class="flow-legend-item"><i class="dot dot-ok"></i>已出票 / 已约妥 / 免约直通</span>
+                  <span class="flow-legend-item"><i class="dot dot-warn"></i>待预订 / 待抢号（需关注）</span>
+                  <span class="flow-legend-item"><i class="dot dot-hub"></i>住宿大本营 / 市内通勤</span>
+                </div>
+                <div class="flow-zoom-controls">
+                  <button id="btnFlowZoomOut" class="btn btn-outline btn-xs" type="button" title="缩小流程图">－</button>
+                  <span id="flowZoomBadge" class="flow-zoom-badge">100%</span>
+                  <button id="btnFlowZoomIn" class="btn btn-outline btn-xs" type="button" title="放大流程图">＋</button>
+                  <button id="btnFlowFit" class="btn btn-dark btn-xs" type="button">适配全图</button>
+                </div>
               </div>
-              <div id="transportList" class="stack-list"></div>
+
+              <div id="bookingFlowViewport" class="flow-viewport">
+                <div id="bookingFlowStage" class="flow-stage">
+                  <svg id="bookingFlowSvg" class="flow-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+                  <div id="bookingFlowNodes" class="flow-nodes-layer"></div>
+                </div>
+              </div>
             </div>
 
-            <!-- 住宿 -->
-            <div class="card">
-              <div class="card-header-row">
-                <h2 class="card-title">🏨 住宿与酒店确认</h2>
-                <button id="btnAddStay" class="btn btn-outline btn-sm" type="button">+ 添加住宿</button>
-              </div>
-              <div id="stayList" class="stack-list"></div>
-            </div>
+            <!-- 节点详情与快捷操作控制条 -->
+            <div id="bookingFlowInspector" class="flow-inspector card"></div>
           </div>
 
-          <!-- 景区预约与门票闹钟 -->
-          <div class="card mt-16">
-            <div class="card-header-row">
-              <div>
-                <h2 class="card-title">🎫 景区预约 / 门票 / 抢号闹钟（可点状态一键切换）</h2>
-                <p class="muted-text" style="margin:4px 0 0;">节假日如灵隐飞来峰需提前1-7天实名预约且刷实体身份证，建议全部在这里标明放号时间与预约渠道。</p>
+          <!-- 备选视图：详情清单 -->
+          <div id="bookingListWrap" class="hidden">
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-header-row">
+                  <h2 class="card-title">🚄 城际大交通 & 通勤卡</h2>
+                </div>
+                <div id="transportList" class="stack-list"></div>
               </div>
-              <button id="btnAddReservation" class="btn btn-primary btn-sm" type="button">+ 添加预约提醒</button>
+
+              <div class="card">
+                <div class="card-header-row">
+                  <h2 class="card-title">🏨 住宿与酒店确认</h2>
+                </div>
+                <div id="stayList" class="stack-list"></div>
+              </div>
             </div>
-            <div id="reservationList" class="reservation-grid"></div>
+
+            <div class="card mt-16">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">🎫 景区预约 / 门票 / 抢号闹钟（可点状态一键切换）</h2>
+                  <p class="muted-text" style="margin:4px 0 0;">节假日如灵隐飞来峰需提前1-7天实名预约且刷实体身份证，建议全部在这里标明放号时间与预约渠道。</p>
+                </div>
+              </div>
+              <div id="reservationList" class="reservation-grid"></div>
+            </div>
           </div>
         </section>
 
