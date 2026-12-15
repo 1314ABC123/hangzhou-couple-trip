@@ -756,7 +756,9 @@
         const baseSrc = styleTag === "sat"
           ? `https://wprd0${srv}.is.autonavi.com/appmaptile?lang=zh_cn&style=6&x=${tx}&y=${ty}&z=${tileZ}`
           : `https://wprd0${srv}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scl=2&style=7&x=${tx}&y=${ty}&z=${tileZ}`;
-        const lblSrc = `https://webrd0${srv}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&ltype=4&x=${tx}&y=${ty}&z=${tileZ}`;
+        const lblSrc = styleTag === "sat"
+          ? `https://wprd0${srv}.is.autonavi.com/appmaptile?lang=zh_cn&style=8&x=${tx}&y=${ty}&z=${tileZ}`
+          : `https://wprd0${srv}.is.autonavi.com/appmaptile?lang=zh_cn&style=8&ltype=4&x=${tx}&y=${ty}&z=${tileZ}`;
         needed.set(`${styleTag}_b_${tileZ}_${tx}_${ty}`, { tx, ty, src: baseSrc, zIndex: 1 });
         needed.set(`${styleTag}_l_${tileZ}_${tx}_${ty}`, { tx, ty, src: lblSrc, zIndex: 2 });
       }
