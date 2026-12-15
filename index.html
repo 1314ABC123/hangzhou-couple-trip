@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>双人旅行计划 & 路线规划手账</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部总览栏 -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-badge" aria-hidden="true">🧭</div>
+        <div class="trip-title-wrap">
+          <div class="trip-switcher-row">
+            <select id="tripSelector" class="trip-selector" aria-label="切换行程"></select>
+            <button id="btnNewTrip" class="btn btn-ghost btn-sm" type="button">+ 新建行程</button>
+            <span id="saveIndicator" class="save-badge">已自动保存</span>
+          </div>
+          <p id="headerMeta" class="trip-meta-sub">加载中...</p>
+        </div>
+      </div>
+
+      <div class="topbar-stats">
+        <div class="stat-pill">
+          <span class="stat-label">行程跨度</span>
+          <strong id="statDays">-</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">打卡进度</span>
+          <strong id="statProgress">0/0</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">已记花销</span>
+          <strong id="statBudget">¥0</strong>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">打包完成</span>
+          <strong id="statPacking">0%</strong>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnCopyText" class="btn btn-outline btn-sm" type="button" title="生成文字版行程单方便发微信">复制文字版</button>
+        <button id="btnExportJson" class="btn btn-outline btn-sm" type="button" title="导出 JSON 文件给对象导入">导出分享</button>
+        <label class="btn btn-outline btn-sm file-upload-label" title="导入对方发来的 JSON 行程文件">
+          导入行程
+          <input id="inputImportJson" type="file" accept=".json" hidden />
+        </label>
+        <button id="btnPrint" class="btn btn-primary btn-sm" type="button">打印 / 存PDF</button>
+      </div>
+    </header>
+
+    <!-- 主体布局 -->
+    <div class="workspace">
+      <!-- 侧边导航 -->
+      <nav class="sidebar" aria-label="功能模块导航">
+        <button class="nav-item active" data-tab="overview" type="button">
+          <span class="nav-icon">🗺️</span>
+          <span>行程总览 & 档案</span>
+        </button>
+        <button class="nav-item" data-tab="routes" type="button">
+          <span class="nav-icon">🧭</span>
+          <span>每日路线 & 路型</span>
+        </button>
+        <button class="nav-item" data-tab="bookings" type="button">
+          <span class="nav-icon">🏨</span>
+          <span>交通 · 住宿 · 预约</span>
+        </button>
+        <button class="nav-item" data-tab="foodshop" type="button">
+          <span class="nav-icon">🍜</span>
+          <span>美食探店 & 伴手礼</span>
+        </button>
+        <button class="nav-item" data-tab="budget" type="button">
+          <span class="nav-icon">💰</span>
+          <span>双人预算与记账</span>
+        </button>
+        <button class="nav-item" data-tab="packing" type="button">
+          <span class="nav-icon">🎒</span>
+          <span>行李分工清单</span>
+        </button>
+        <button class="nav-item" data-tab="checklist" type="button">
+          <span class="nav-icon">💌</span>
+          <span>行前待办 & 愿望单</span>
+        </button>
+
+        <div class="sidebar-card">
+          <div class="sidebar-card-header">
+            <span class="sidebar-card-title">💡 我们的出行约定</span>
+            <button id="btnManageTips" class="btn btn-ghost btn-xs" type="button">编辑</button>
+          </div>
+          <p id="coupleTipText" class="sidebar-card-text">加载中...</p>
+          <div class="sidebar-card-actions">
+            <button id="btnNextTip" class="btn btn-ghost btn-xs" type="button">换一条</button>
+          </div>
+        </div>
+      </nav>
+
+      <!-- 内容区 -->
+      <main class="main-content">
+        <!-- 1. 行程总览 & 档案 -->
+        <section id="tab-overview" class="tab-panel active">
+          <div class="section-header">
+            <div>
+              <h1>行程总览 & 双人档案</h1>
+              <p class="section-desc">所有文本框修改后均会<strong>自动实时保存</strong>到本地。先定好酒店据点、彼此忌口与应急信息，出发更从容。</p>
+            </div>
+            <div class="header-btn-group">
+              <button id="btnSaveOverview" class="btn btn-outline btn-sm" type="button">立即确认保存</button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h2 class="card-title">📌 基本信息与情侣设置（改完自动保存）</h2>
+              <form id="overviewForm" class="form-grid">
+                <div class="form-field span-2">
+                  <label for="ovTitle">行程名称</label>
+                  <input id="ovTitle" type="text" placeholder="例如：杭州元旦 · 跨年4天3晚" required />
+                </div>
+                <div class="form-field">
+                  <label for="ovDestination">目的地城市 / 区域</label>
+                  <input id="ovDestination" type="text" placeholder="例如：浙江 · 杭州" />
+                </div>
+                <div class="form-field">
+                  <label for="ovStyle">出行节奏与主题</label>
+                  <select id="ovStyle">
+                    <option value="慢游度假">慢游度假（每天1-2个主景点）</option>
+                    <option value="跨年仪式感">跨年仪式感（看日落/夜景/慢慢逛）</option>
+                    <option value="自然自驾">自然自驾（沿途风景优先）</option>
+                    <option value="城市漫步">城市漫步（CityWalk + 探店）</option>
+                    <option value="美食打卡">美食打卡（吃遍地道风味）</option>
+                    <option value="纪念日浪漫">纪念日浪漫（仪式感优先）</option>
+                    <option value="特种兵高效">特种兵高效（高密度打卡）</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="ovStartDate">出发 / 抵达日期</label>
+                  <input id="ovStartDate" type="date" />
+                </div>
+                <div class="form-field">
+                  <label for="ovEndDate">返程 / 离开日期</label>
+                  <input id="ovEndDate" type="date" />
+                </div>
+                <div class="form-field">
+                  <label for="ovPartnerA">我的称呼</label>
+                  <input id="ovPartnerA" type="text" placeholder="例如：我" />
+                </div>
+                <div class="form-field">
+                  <label for="ovPartnerB">对象的称呼</label>
+                  <input id="ovPartnerB" type="text" placeholder="例如：对象" />
+                </div>
+                <div class="form-field span-2">
+                  <label for="ovHotelBase">
+                    🏨 住宿大本营 / 出发锚点地址
+                    <a id="ovHotelMapLink" class="inline-link" href="#" target="_blank" rel="noopener">高德地图查看周边 ↗</a>
+                  </label>
+                  <input id="ovHotelBase" type="text" placeholder="例如：杭州市拱墅区环城西路92号" />
+                </div>
+                <div class="form-field">
+                  <label for="ovWeather">当地天气与穿衣提示</label>
+                  <input id="ovWeather" type="text" placeholder="例如：0~11°C 湿冷，洋葱穿搭+围巾" />
+                </div>
+                <div class="form-field">
+                  <label for="ovBudgetLimit">双人总预算目标 (元)</label>
+                  <input id="ovBudgetLimit" type="number" min="0" step="100" placeholder="例如：4500" />
+                </div>
+                <div class="form-field span-2">
+                  <label for="ovPreferences">🍽️ 双方饮食忌口 / 拍照与体力偏好</label>
+                  <textarea id="ovPreferences" rows="2" placeholder="例如：忌口/辣度偏好、不爱早起或愿意早起祈福、走累了随时找咖啡馆休息"></textarea>
+                </div>
+                <div class="form-field span-2">
+                  <label for="ovEmergency">🆘 应急与安全备忘（酒店电话 / 紧急联系人 / 保险单号 / 走散汇合点）</label>
+                  <textarea id="ovEmergency" rows="2" placeholder="例如：酒店前台电话；双方家长电话；走散先在酒店大堂或地铁武林门站汇合"></textarea>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <h2 class="card-title">📊 行程全局仪表盘</h2>
+              <div class="dashboard-metrics">
+                <div class="metric-box">
+                  <span class="metric-label">行程跨度 / 天数卡片</span>
+                  <strong id="ovMetricDays" class="metric-value">-</strong>
+                </div>
+                <div class="metric-box">
+                  <span class="metric-label">路线节点 / 预估花费</span>
+                  <strong id="ovMetricStops" class="metric-value">0 个</strong>
+                </div>
+                <div class="metric-box">
+                  <span class="metric-label">交通 · 住宿 · 预约项</span>
+                  <strong id="ovMetricBookings" class="metric-value">0 / 0 / 0</strong>
+                </div>
+                <div class="metric-box">
+                  <span class="metric-label">预算剩余额度</span>
+                  <strong id="ovMetricRemaining" class="metric-value">¥0</strong>
+                </div>
+              </div>
+
+              <div class="sub-block">
+                <h3>✨ 行前规划完整度体检</h3>
+                <ul id="readinessList" class="readiness-list"></ul>
+              </div>
+
+              <div class="sub-block danger-zone">
+                <button id="btnResetSample" class="btn btn-ghost btn-xs" type="button">载入《元旦杭州》官方默认模板</button>
+                <button id="btnDeleteTrip" class="btn btn-ghost btn-xs text-danger" type="button">删除当前行程</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. 路线与路型规划 -->
+        <section id="tab-routes" class="tab-panel">
+          <div class="section-header">
+            <div>
+              <h1>每日路线与“路型”精细规划</h1>
+              <p class="section-desc">所有节点均可编辑、上下排序、跨天移动、复制，遇到天气或排队变化还能一键启用 Plan B。</p>
+            </div>
+            <div class="header-btn-group">
+              <button id="btnAddDay" class="btn btn-outline" type="button">+ 增加一天</button>
+              <button id="btnOpenAddStop" class="btn btn-primary" type="button">+ 添加路线节点</button>
+            </div>
+          </div>
+
+          <!-- 日期切换条 -->
+          <div id="dayTabsBar" class="day-tabs-bar"></div>
+
+          <!-- 当日路型摘要栏 -->
+          <div id="daySummaryBar" class="day-summary-bar"></div>
+
+          <!-- 路线时间轴列表 -->
+          <div id="routeTimeline" class="route-timeline"></div>
+        </section>
+
+        <!-- 3. 大交通、住宿与景区预约 -->
+        <section id="tab-bookings" class="tab-panel">
+          <div class="section-header">
+            <div>
+              <h1>大交通、住宿与景区预约看板</h1>
+              <p class="section-desc">每一条订单与预约提醒都可以直接点击修改或一键切换状态，出发前逐项核对。</p>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <!-- 大交通 -->
+            <div class="card">
+              <div class="card-header-row">
+                <h2 class="card-title">🚄 城际大交通 & 通勤卡</h2>
+                <button id="btnAddTransport" class="btn btn-outline btn-sm" type="button">+ 添加交通</button>
+              </div>
+              <div id="transportList" class="stack-list"></div>
+            </div>
+
+            <!-- 住宿 -->
+            <div class="card">
+              <div class="card-header-row">
+                <h2 class="card-title">🏨 住宿与酒店确认</h2>
+                <button id="btnAddStay" class="btn btn-outline btn-sm" type="button">+ 添加住宿</button>
+              </div>
+              <div id="stayList" class="stack-list"></div>
+            </div>
+          </div>
+
+          <!-- 景区预约与门票闹钟 -->
+          <div class="card mt-16">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">🎫 景区预约 / 门票 / 抢号闹钟（可点状态一键切换）</h2>
+                <p class="muted-text" style="margin:4px 0 0;">节假日如灵隐飞来峰需提前1-7天实名预约且刷实体身份证，建议全部在这里标明放号时间与预约渠道。</p>
+              </div>
+              <button id="btnAddReservation" class="btn btn-primary btn-sm" type="button">+ 添加预约提醒</button>
+            </div>
+            <div id="reservationList" class="reservation-grid"></div>
+          </div>
+        </section>
+
+        <!-- 4. 美食探店 & 伴手礼采购 -->
+        <section id="tab-foodshop" class="tab-panel">
+          <div class="section-header">
+            <div>
+              <h1>美食探店 & 伴手礼采购清单</h1>
+              <p class="section-desc">吃什么、要不要提前线上取号、离酒店远不远、伴手礼送给谁、门店寄快递还是手提，全都支持随时改。</p>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <!-- 美食探店 -->
+            <div class="card">
+              <div class="card-header-row">
+                <h2 class="card-title">🍜 想吃的美食 & 咖啡馆</h2>
+                <div class="header-btn-group">
+                  <select id="foodAreaFilter" class="select-sm" aria-label="按区域筛选美食">
+                    <option value="all">全部区域</option>
+                  </select>
+                  <button id="btnAddFood" class="btn btn-primary btn-sm" type="button">+ 添加餐厅</button>
+                </div>
+              </div>
+              <div id="foodList" class="stack-list"></div>
+            </div>
+
+            <!-- 伴手礼与纪念品 -->
+            <div class="card">
+              <div class="card-header-row">
+                <h2 class="card-title">🎁 伴手礼 & 情侣纪念品</h2>
+                <button id="btnAddSouvenir" class="btn btn-outline btn-sm" type="button">+ 添加采购项</button>
+              </div>
+              <div id="souvenirList" class="stack-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. 双人预算与记账 -->
+        <section id="tab-budget" class="tab-panel">
+          <div class="section-header">
+            <div>
+              <h1>双人预算与记账本</h1>
+              <p class="section-desc">支持随时修改预算上限与每一笔花销明细，并支持自定义支出分类（仅记花销与余额，不做繁琐分账）。</p>
+            </div>
+            <div class="header-btn-group">
+              <button id="btnEditBudgetLimit" class="btn btn-outline" type="button">修改总预算</button>
+              <button id="btnOpenAddExpense" class="btn btn-primary" type="button">+ 记一笔花销</button>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="card stat-card">
+              <span class="metric-label">总预算目标</span>
+              <strong id="bdTarget" class="metric-value">¥0</strong>
+              <div class="progress-track"><div id="bdProgressBar" class="progress-fill"></div></div>
+              <small id="bdProgressNote" class="muted-text">已使用 0%</small>
+            </div>
+            <div class="card stat-card">
+              <span class="metric-label">当前已记花销</span>
+              <strong id="bdTotalSpent" class="metric-value">¥0</strong>
+              <small id="bdPerPerson" class="muted-text">人均 ¥0</small>
+            </div>
+            <div class="card stat-card highlight-card">
+              <span class="metric-label">剩余可用预算</span>
+              <strong id="bdRemaining" class="metric-value">¥0</strong>
+              <small id="bdRemainingNote" class="muted-text">预算充足</small>
+            </div>
+          </div>
+
+          <div class="grid-2 mt-16">
+            <div class="card">
+              <h2 class="card-title">📊 分类花销占比</h2>
+              <div id="budgetCategories" class="category-bars"></div>
+            </div>
+            <div class="card">
+              <h2 class="card-title">🧾 花销明细流水（可编辑 / 删除）</h2>
+              <div id="expenseList" class="expense-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. 行李分工清单 -->
+        <section id="tab-packing" class="tab-panel">
+          <div class="section-header">
+            <div>
+              <h1>行李打包 & 责任分工清单</h1>
+              <p class="section-desc">点击物品右侧的<strong>负责人徽章</strong>即可 1 秒切换“我带 / 对象带 / 各自带”；每件物品名称与分类也都可修改。</p>
+            </div>
+            <div class="header-btn-group">
+              <select id="packingOwnerFilter" class="select-sm" aria-label="按负责人筛选">
+                <option value="all">全部物品</option>
+                <option value="A">我负责带</option>
+                <option value="B">对象负责带</option>
+                <option value="both">各自都要带</option>
+                <option value="unchecked">只看未打包</option>
+              </select>
+              <button id="btnAddPacking" class="btn btn-primary" type="button">+ 添加物品</button>
+            </div>
+          </div>
+
+          <div id="packingGrid" class="packing-grid"></div>
+        </section>
+
+        <!-- 7. 行前待办 & 愿望单 -->
+        <section id="tab-checklist" class="tab-panel">
+          <div class="section-header">
+            <div>
+              <h1>行前待办 & 双人愿望单</h1>
+              <p class="section-desc">按时间节点推进出发前准备，写下彼此最想打卡的事和小约定，支持随时编辑和调整顺序。</p>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header-row">
+                <h2 class="card-title">✅ 行前必办事项</h2>
+                <button id="btnAddTodo" class="btn btn-outline btn-sm" type="button">+ 添加待办</button>
+              </div>
+              <div id="todoList" class="check-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <h2 class="card-title">💖 双人愿望单 & 必做小事</h2>
+                <button id="btnAddWish" class="btn btn-outline btn-sm" type="button">+ 添加心愿</button>
+              </div>
+              <div id="wishList" class="check-list"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 通用弹窗 Modal -->
+  <div id="modalOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modalTitle">编辑</h3>
+        <button id="modalClose" class="btn-icon" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast 提示（支持撤销） -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <span id="toastMsg"></span>
+    <button id="toastUndo" class="toast-undo hidden" type="button">撤销</button>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
