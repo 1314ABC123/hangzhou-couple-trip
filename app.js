@@ -710,11 +710,11 @@
     const padW = Math.max(240, w - 180);
     const padH = Math.max(180, h - 180);
 
-    for (let z = 15.4; z >= 10.5; z -= 0.2) {
+    for (let z = 15.75; z >= 10.5; z -= 0.25) {
       const dx = Math.abs(lngToWorldX(maxLng, z) - lngToWorldX(minLng, z));
       const dy = Math.abs(latToWorldY(minLat, z) - latToWorldY(maxLat, z));
       if (dx <= padW && dy <= padH) {
-        mapState.zoom = Number(z.toFixed(1));
+        mapState.zoom = Number(z.toFixed(2));
         return;
       }
     }
@@ -724,7 +724,7 @@
   function renderMapTiles() {
     const layer = document.getElementById("mapTileLayer");
     if (!layer) return;
-    if (mapState.style !== "real") {
+    if (mapState.style === "sketch") {
       layer.innerHTML = "";
       layer.style.display = "none";
       return;
@@ -732,7 +732,8 @@
     layer.style.display = "block";
 
     const { w, h } = getViewportSize();
-    const tileZ = Math.max(10, Math.min(17, Math.floor(mapState.zoom)));
+    // 优先选取不低于当前缩放级别的高清整数层级，杜绝低清瓦片被过度拉伸发虚
+    const tileZ = Math.max(10, Math.min(18, Math.ceil(mapState.zoom - 0.25)));
     const scale = Math.pow(2, mapState.zoom - tileZ);
     const tilePx = 256 * scale;
 
@@ -747,10 +748,17 @@
     const tyMin = Math.max(0, Math.floor(originY / tilePx) - 1);
     const tyMax = Math.min(maxTile, Math.ceil((originY + h) / tilePx));
 
+    const styleTag = mapState.style === "sat" ? "sat" : "real";
     const needed = new Map();
     for (let tx = txMin; tx <= txMax; tx++) {
       for (let ty = tyMin; ty <= tyMax; ty++) {
-        needed.set(`${tileZ}_${tx}_${ty}`, { tx, ty });
+        const srv = ((tx + ty) % 4) + 1;
+        const baseSrc = styleTag === "sat"
+          ? `https://webst0${srv}.is.autonavi.com/appmaptile?style=6&x=${tx}&y=${ty}&z=${tileZ}`
+          : `https://wprd0${srv}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scl=2&style=7&x=${tx}&y=${ty}&z=${tileZ}`;
+        const lblSrc = `https://webrd0${srv}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&ltype=4&x=${tx}&y=${ty}&z=${tileZ}`;
+        needed.set(`${styleTag}_b_${tileZ}_${tx}_${ty}`, { tx, ty, src: baseSrc, zIndex: 1 });
+        needed.set(`${styleTag}_l_${tileZ}_${tx}_${ty}`, { tx, ty, src: lblSrc, zIndex: 2 });
       }
     }
 
@@ -761,31 +769,38 @@
       else img.remove();
     });
 
-    const sizeCeil = Math.ceil(tilePx) + 1;
-    needed.forEach(({ tx, ty }, key) => {
+    needed.forEach(({ tx, ty, src, zIndex }, key) => {
       const left = Math.round(tx * tilePx - originX);
       const top = Math.round(ty * tilePx - originY);
+      const right = Math.round((tx + 1) * tilePx - originX);
+      const bottom = Math.round((ty + 1) * tilePx - originY);
       let img = existing.get(key);
       if (!img) {
         img = document.createElement("img");
         img.className = "map-tile-img";
         img.dataset.key = key;
         img.alt = "";
-        const srv = ((tx + ty) % 4) + 1;
-        img.src = `https://webrd0${srv}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=${tx}&y=${ty}&z=${tileZ}`;
+        img.src = src;
         img.onerror = () => { img.style.display = "none"; };
         layer.appendChild(img);
       }
+      img.style.zIndex = String(zIndex);
       img.style.left = `${left}px`;
       img.style.top = `${top}px`;
-      img.style.width = `${sizeCeil}px`;
-      img.style.height = `${sizeCeil}px`;
+      img.style.width = `${Math.max(1, right - left)}px`;
+      img.style.height = `${Math.max(1, bottom - top)}px`;
     });
   }
 
   function renderSketchBaseSvg() {
     const svg = document.getElementById("mapSketchSvg");
     if (!svg) return;
+    if (mapState.style !== "sketch") {
+      svg.innerHTML = "";
+      svg.style.display = "none";
+      return;
+    }
+    svg.style.display = "block";
     const { w, h } = getViewportSize();
     svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
 
@@ -794,7 +809,7 @@
       return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
     }).join(" ");
 
-    const lakeOpacity = mapState.style === "sketch" ? 1 : 0.25;
+    const lakeOpacity = 1;
     svg.innerHTML = `
       <g opacity="${lakeOpacity}">
         <rect width="${w}" height="${h}" fill="#FAF6EE" opacity="${mapState.style === "sketch" ? 1 : 0}" />
@@ -875,7 +890,7 @@
           fill="none" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round" ${dash} marker-end="url(#arrowHead)" />
       `;
 
-      if (len > 64) {
+      if (len > 95) {
         const mx = 0.25 * p1.x + 0.5 * cx + 0.25 * p2.x;
         const my = 0.25 * p1.y + 0.5 * cy + 0.25 * p2.y;
         const segText = `${modeShortTag(mode)}${b.durationMin ? ` ${b.durationMin}m` : ""}`;
@@ -961,12 +976,12 @@
       </div>
 
       <div class="inspector-actions">
-        <button class="btn ${st.done ? "btn-teal-soft" : "btn-primary"} btn-xs" data-act="toggle-stop" data-idx="${idx}" type="button">${st.done ? "✓ 已打卡" : "✓ 打卡"}</button>
-        <button class="btn btn-outline btn-xs" data-act="edit-stop" data-idx="${idx}" type="button">✏️ 编辑</button>
-        ${st.planB ? `<button class="btn ${st.planBActive ? "btn-teal-soft" : "btn-outline"} btn-xs" data-act="toggle-planb" data-idx="${idx}" type="button">${st.planBActive ? "切回主方案" : "⚡ Plan B"}</button>` : ""}
-        ${trip.days.length > 1 ? `<button class="btn btn-outline btn-xs" data-act="move-stop" data-idx="${idx}" type="button">↪ 换天</button>` : ""}
-        <a class="btn btn-ghost btn-xs" href="${formatAmapUrl(mapQuery)}" target="_blank" rel="noopener">高德导航 ↗</a>
-        <button class="btn btn-ghost btn-xs text-danger" data-act="del-stop" data-idx="${idx}" type="button">删</button>
+        <button class="btn ${st.done ? "btn-teal-soft" : "btn-primary"} btn-sm" data-act="toggle-stop" data-idx="${idx}" type="button">${st.done ? "✓ 已打卡" : "✓ 打卡"}</button>
+        <button class="btn btn-dark btn-sm" data-act="edit-stop" data-idx="${idx}" type="button">✏️ 编辑</button>
+        ${st.planB ? `<button class="btn ${st.planBActive ? "btn-teal-soft" : "btn-outline"} btn-sm" data-act="toggle-planb" data-idx="${idx}" type="button">${st.planBActive ? "切回主方案" : "⚡ Plan B"}</button>` : ""}
+        ${trip.days.length > 1 ? `<button class="btn btn-outline btn-sm" data-act="move-stop" data-idx="${idx}" type="button">↪ 换天</button>` : ""}
+        <a class="btn btn-dark btn-sm" href="${formatAmapUrl(mapQuery)}" target="_blank" rel="noopener">高德导航 ↗</a>
+        <button class="btn btn-ghost btn-sm text-danger" data-act="del-stop" data-idx="${idx}" type="button">删</button>
       </div>
     `;
   }
@@ -1327,9 +1342,9 @@
           <span>💸 预估 <strong>¥${totalEst.toLocaleString()}</strong></span>
         </div>
         <div class="header-btn-group">
-          <button class="btn btn-ghost btn-xs" id="btnMoveDayLeft" type="button" ${activeDayIndex === 0 ? "disabled" : ""}>← 前移</button>
-          <button class="btn btn-ghost btn-xs" id="btnMoveDayRight" type="button" ${activeDayIndex === trip.days.length - 1 ? "disabled" : ""}>后移 →</button>
-          <button class="btn btn-outline btn-xs" id="btnEditDay" type="button">编辑当天</button>
+          <button class="btn btn-outline btn-xs" id="btnMoveDayLeft" type="button" ${activeDayIndex === 0 ? "disabled" : ""}>← 前移</button>
+          <button class="btn btn-outline btn-xs" id="btnMoveDayRight" type="button" ${activeDayIndex === trip.days.length - 1 ? "disabled" : ""}>后移 →</button>
+          <button class="btn btn-dark btn-xs" id="btnEditDay" type="button">编辑当天</button>
           ${trip.days.length > 1 ? `<button class="btn btn-ghost btn-xs text-danger" id="btnRemoveDay" type="button">删当天</button>` : ""}
         </div>
       </div>
@@ -1399,13 +1414,13 @@
                 ${st.planBActive ? `<span class="badge badge-danger">⚡ Plan B 执行中</span>` : ""}
               </div>
               <div class="stop-actions">
-                <a class="btn btn-ghost btn-xs" href="${formatAmapUrl(mapQuery)}" target="_blank" rel="noopener">高德定位</a>
-                <button class="btn btn-ghost btn-xs" data-act="toggle-stop" data-idx="${idx}" type="button">${st.done ? "↩ 撤销" : "✓ 打卡"}</button>
-                ${st.planB ? `<button class="btn ${st.planBActive ? "btn-teal-soft" : "btn-ghost"} btn-xs" data-act="toggle-planb" data-idx="${idx}" type="button">${st.planBActive ? "切回主方案" : "⚡ Plan B"}</button>` : ""}
-                <button class="btn btn-ghost btn-xs" data-act="up-stop" data-idx="${idx}" type="button" ${idx === 0 ? "disabled" : ""}>↑</button>
-                <button class="btn btn-ghost btn-xs" data-act="down-stop" data-idx="${idx}" type="button" ${idx === day.stops.length - 1 ? "disabled" : ""}>↓</button>
-                ${trip.days.length > 1 ? `<button class="btn btn-ghost btn-xs" data-act="move-stop" data-idx="${idx}" type="button">↪ 换天</button>` : ""}
-                <button class="btn btn-outline btn-xs" data-act="edit-stop" data-idx="${idx}" type="button">编辑</button>
+                <a class="btn btn-dark btn-xs" href="${formatAmapUrl(mapQuery)}" target="_blank" rel="noopener">高德定位</a>
+                <button class="btn ${st.done ? "btn-teal-soft" : "btn-outline"} btn-xs" data-act="toggle-stop" data-idx="${idx}" type="button">${st.done ? "↩ 撤销" : "✓ 打卡"}</button>
+                ${st.planB ? `<button class="btn ${st.planBActive ? "btn-teal-soft" : "btn-outline"} btn-xs" data-act="toggle-planb" data-idx="${idx}" type="button">${st.planBActive ? "切回主方案" : "⚡ Plan B"}</button>` : ""}
+                <button class="btn btn-outline btn-xs" data-act="up-stop" data-idx="${idx}" type="button" ${idx === 0 ? "disabled" : ""}>↑</button>
+                <button class="btn btn-outline btn-xs" data-act="down-stop" data-idx="${idx}" type="button" ${idx === day.stops.length - 1 ? "disabled" : ""}>↓</button>
+                ${trip.days.length > 1 ? `<button class="btn btn-outline btn-xs" data-act="move-stop" data-idx="${idx}" type="button">↪ 换天</button>` : ""}
+                <button class="btn btn-dark btn-xs" data-act="edit-stop" data-idx="${idx}" type="button">编辑</button>
                 <button class="btn btn-ghost btn-xs text-danger" data-act="del-stop" data-idx="${idx}" type="button">删</button>
               </div>
             </div>
@@ -1985,8 +2000,8 @@
 
     const outX = 348;
     const outW = 236;
-    const cardH = 92;
-    const gapY = 14;
+    const cardH = 102;
+    const gapY = 16;
     const row1TopY = 58;
     let outBottom = row1TopY + cardH;
 
@@ -2099,7 +2114,7 @@
     const laneX = 232;
     const laneW = 508;
     const resW = 230;
-    const resH = 88;
+    const resH = 100;
     const resGapX = 18;
     const resGapY = 18;
 
@@ -2485,9 +2500,9 @@
             </div>
           </div>
           <div class="item-card-actions">
-            <a class="btn btn-ghost btn-xs" href="${formatAmapUrl(`${trip.destination || ""} ${f.name}`)}" target="_blank" rel="noopener">定位</a>
+            <a class="btn btn-dark btn-xs" href="${formatAmapUrl(`${trip.destination || ""} ${f.name}`)}" target="_blank" rel="noopener">定位</a>
             <button class="badge badge-btn ${f.done ? "badge-success" : "badge-amber"}" data-toggle-food="${f.idx}" type="button">${f.done ? "✓ 已吃" : "想去"}</button>
-            <button class="btn btn-outline btn-xs" data-edit-food="${f.idx}" type="button">编辑</button>
+            <button class="btn btn-dark btn-xs" data-edit-food="${f.idx}" type="button">编辑</button>
             <button class="btn btn-ghost btn-xs text-danger" data-del-food="${f.idx}" type="button">删</button>
           </div>
         </div>
@@ -2504,7 +2519,7 @@
           </div>
           <div class="item-card-actions">
             <button class="badge badge-btn ${s.done ? "badge-success" : "badge-amber"}" data-toggle-souvenir="${idx}" type="button">${s.done ? "✓ 已买" : "待采购"}</button>
-            <button class="btn btn-outline btn-xs" data-edit-souvenir="${idx}" type="button">编辑</button>
+            <button class="btn btn-dark btn-xs" data-edit-souvenir="${idx}" type="button">编辑</button>
             <button class="btn btn-ghost btn-xs text-danger" data-del-souvenir="${idx}" type="button">删</button>
           </div>
         </div>
@@ -2619,7 +2634,7 @@
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
               <span class="expense-amount">¥${Number(e.amount).toLocaleString()}</span>
-              <button class="btn btn-outline btn-xs" data-edit-expense="${idx}" type="button">编辑</button>
+              <button class="btn btn-dark btn-xs" data-edit-expense="${idx}" type="button">编辑</button>
               <button class="btn btn-ghost btn-xs text-danger" data-del-expense="${idx}" type="button">删</button>
             </div>
           </div>
@@ -2700,7 +2715,7 @@
       <div class="card">
         <div class="card-header-row">
           <h2 class="card-title">${escapeHtml(cat)} (${items.filter((i) => i.checked).length}/${items.length})</h2>
-          <button class="btn btn-ghost btn-xs" data-add-pack-cat="${escapeHtml(cat)}" type="button">+ 添加</button>
+          <button class="btn btn-dark btn-xs" data-add-pack-cat="${escapeHtml(cat)}" type="button">+ 添加</button>
         </div>
         <div class="check-list">
           ${items.length === 0 ? `<div class="muted-text">该筛选下暂无物品</div>` : items.map((item) => `
@@ -2712,7 +2727,7 @@
               <div class="row-actions">
                 <button class="badge badge-btn ${item.owner === "A" ? "badge-teal" : item.owner === "B" ? "badge-amber" : "badge-soft"}"
                   data-cycle-pack-owner="${item.originalIdx}" type="button" title="点击切换负责人">${escapeHtml(ownerMap[item.owner] || "各自带")}</button>
-                <button class="btn btn-ghost btn-xs" data-edit-pack="${item.originalIdx}" type="button">改</button>
+                <button class="btn btn-dark btn-xs" data-edit-pack="${item.originalIdx}" type="button">改</button>
                 <button class="btn btn-ghost btn-xs text-danger" data-del-pack="${item.originalIdx}" type="button">删</button>
               </div>
             </div>
@@ -2768,9 +2783,9 @@
             <span class="check-title">${escapeHtml(t.text)}</span>
           </label>
           <div class="row-actions">
-            <button class="btn btn-ghost btn-xs" data-up-todo="${idx}" type="button" ${idx === 0 ? "disabled" : ""}>↑</button>
-            <button class="btn btn-ghost btn-xs" data-down-todo="${idx}" type="button" ${idx === trip.todos.length - 1 ? "disabled" : ""}>↓</button>
-            <button class="btn btn-ghost btn-xs" data-edit-todo="${idx}" type="button">改</button>
+            <button class="btn btn-outline btn-xs" data-up-todo="${idx}" type="button" ${idx === 0 ? "disabled" : ""}>↑</button>
+            <button class="btn btn-outline btn-xs" data-down-todo="${idx}" type="button" ${idx === trip.todos.length - 1 ? "disabled" : ""}>↓</button>
+            <button class="btn btn-dark btn-xs" data-edit-todo="${idx}" type="button">改</button>
             <button class="btn btn-ghost btn-xs text-danger" data-del-todo="${idx}" type="button">删</button>
           </div>
         </div>
@@ -2786,9 +2801,9 @@
             <span class="check-title">${escapeHtml(w.text)}</span>
           </label>
           <div class="row-actions">
-            <button class="btn btn-ghost btn-xs" data-up-wish="${idx}" type="button" ${idx === 0 ? "disabled" : ""}>↑</button>
-            <button class="btn btn-ghost btn-xs" data-down-wish="${idx}" type="button" ${idx === trip.wishes.length - 1 ? "disabled" : ""}>↓</button>
-            <button class="btn btn-ghost btn-xs" data-edit-wish="${idx}" type="button">改</button>
+            <button class="btn btn-outline btn-xs" data-up-wish="${idx}" type="button" ${idx === 0 ? "disabled" : ""}>↑</button>
+            <button class="btn btn-outline btn-xs" data-down-wish="${idx}" type="button" ${idx === trip.wishes.length - 1 ? "disabled" : ""}>↓</button>
+            <button class="btn btn-dark btn-xs" data-edit-wish="${idx}" type="button">改</button>
             <button class="btn btn-ghost btn-xs text-danger" data-del-wish="${idx}" type="button">删</button>
           </div>
         </div>
@@ -3165,6 +3180,14 @@
   document.getElementById("btnMapStyleReal").addEventListener("click", () => {
     mapState.style = "real";
     document.getElementById("btnMapStyleReal").classList.add("active");
+    document.getElementById("btnMapStyleSat").classList.remove("active");
+    document.getElementById("btnMapStyleSketch").classList.remove("active");
+    renderMapOnly();
+  });
+  document.getElementById("btnMapStyleSat").addEventListener("click", () => {
+    mapState.style = "sat";
+    document.getElementById("btnMapStyleSat").classList.add("active");
+    document.getElementById("btnMapStyleReal").classList.remove("active");
     document.getElementById("btnMapStyleSketch").classList.remove("active");
     renderMapOnly();
   });
@@ -3172,15 +3195,16 @@
     mapState.style = "sketch";
     document.getElementById("btnMapStyleSketch").classList.add("active");
     document.getElementById("btnMapStyleReal").classList.remove("active");
+    document.getElementById("btnMapStyleSat").classList.remove("active");
     renderMapOnly();
   });
 
   document.getElementById("btnZoomIn").addEventListener("click", () => {
-    mapState.zoom = Math.min(17.5, Number((mapState.zoom + 0.7).toFixed(1)));
+    mapState.zoom = Math.min(18.0, Number((mapState.zoom + 0.5).toFixed(2)));
     renderMapOnly();
   });
   document.getElementById("btnZoomOut").addEventListener("click", () => {
-    mapState.zoom = Math.max(10.5, Number((mapState.zoom - 0.7).toFixed(1)));
+    mapState.zoom = Math.max(10.5, Number((mapState.zoom - 0.5).toFixed(2)));
     renderMapOnly();
   });
   document.getElementById("btnMapFit").addEventListener("click", () => {
