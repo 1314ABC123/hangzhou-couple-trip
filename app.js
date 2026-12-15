@@ -908,11 +908,15 @@
     `;
 
     const hotelPos = latLngToScreen(hotel.lat, hotel.lng);
+    const hasNearbyStop = stops.some((st) => {
+      const sp = latLngToScreen(st.lat, st.lng);
+      return Math.hypot(hotelPos.x - sp.x, hotelPos.y - sp.y) < 110;
+    });
     const hotelPinHtml = `
-      <div class="map-pin map-pin-hotel" data-pin-hotel="1" style="left:${hotelPos.x.toFixed(1)}px;top:${hotelPos.y.toFixed(1)}px;" title="点击聚焦酒店据点">
+      <div class="map-pin map-pin-hotel ${hasNearbyStop ? "is-staggered" : ""}" data-pin-hotel="1" style="left:${hotelPos.x.toFixed(1)}px;top:${hotelPos.y.toFixed(1)}px;" title="点击聚焦酒店据点">
         <div class="map-pin-bubble">🏨 住</div>
         <div class="map-pin-stem"></div>
-        <span class="map-pin-label">环城西路92号酒店</span>
+        <span class="map-pin-label">环城西路92号</span>
       </div>
     `;
 
@@ -2000,7 +2004,7 @@
 
     const outX = 348;
     const outW = 236;
-    const cardH = 102;
+    const cardH = 104;
     const gapY = 16;
     const row1TopY = 58;
     let outBottom = row1TopY + cardH;
@@ -2114,7 +2118,7 @@
     const laneX = 232;
     const laneW = 508;
     const resW = 230;
-    const resH = 100;
+    const resH = 104;
     const resGapX = 18;
     const resGapY = 18;
 
