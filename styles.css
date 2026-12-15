@@ -1414,6 +1414,468 @@ body {
 .note-pill strong { color: var(--teal); }
 .note-pill.is-planb-active { background: var(--amber-soft); border-color: var(--amber); }
 
+/* ==================== 交通·住宿·预约 交互式全链路流程图 ==================== */
+.bookings-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.flow-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.flow-summary-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.flow-sum-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  box-shadow: 0 2px 8px rgba(24, 24, 27, 0.03);
+}
+
+.flow-sum-pill.is-warn {
+  background: #FFF6F4;
+  border-color: #FECACA;
+  color: #B91C1C;
+}
+
+.flow-sum-pill.is-ok {
+  background: var(--teal-soft);
+  border-color: #BEE3E0;
+  color: var(--teal);
+}
+
+.flow-filter-btn {
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.flow-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.flow-canvas-shell {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.flow-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: #FAF7F2;
+  border-bottom: 1px solid var(--border);
+}
+
+.flow-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.flow-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flow-legend-item .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.flow-legend-item .dot-ok { background: #15803D; }
+.flow-legend-item .dot-warn { background: #E85541; }
+.flow-legend-item .dot-hub { background: #1E7A74; }
+
+.flow-zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flow-zoom-badge {
+  min-width: 46px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.flow-viewport {
+  position: relative;
+  width: 100%;
+  height: 620px;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  background-color: #FCFBF8;
+  background-image: radial-gradient(#DFD9CE 1.25px, transparent 1.25px);
+  background-size: 20px 20px;
+}
+
+.flow-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.flow-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.flow-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.flow-nodes-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.flow-capsule {
+  position: absolute;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  box-shadow: 0 6px 18px rgba(24, 24, 27, 0.12);
+  white-space: nowrap;
+}
+
+.flow-capsule.is-start {
+  background: linear-gradient(135deg, #18181B, #303038);
+  color: #FFFFFF;
+}
+
+.flow-capsule.is-end {
+  background: linear-gradient(135deg, #1E7A74, #145E59);
+  color: #FFFFFF;
+}
+
+.flow-zone-label {
+  position: absolute;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+  pointer-events: none;
+  letter-spacing: 0.3px;
+}
+
+.flow-zone-label.is-hub {
+  background: #E8F5F4;
+  color: #165B57;
+  border: 1px solid #C2E5E2;
+}
+
+.flow-zone-label.is-warn {
+  background: #FFF0ED;
+  color: #C2410C;
+  border: 1px solid #FECACA;
+}
+
+.flow-zone-label.is-ok {
+  background: #ECFDF5;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
+}
+
+.flow-diamond-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #18181B;
+  pointer-events: none;
+  padding: 0 16px;
+}
+
+.flow-edge-pill {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #FFFFFF;
+  border: 1px solid #DCD4C8;
+  color: #4B5563;
+  box-shadow: 0 2px 6px rgba(24, 24, 27, 0.06);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.flow-edge-pill.is-warn {
+  background: #FFF6F4;
+  border-color: #FCA5A5;
+  color: #B91C1C;
+}
+
+.flow-edge-pill.is-ok {
+  background: #ECFDF5;
+  border-color: #86EFAC;
+  color: #15803D;
+}
+
+.flow-edge-pill.is-hub {
+  background: #F0FAF9;
+  border-color: #99D5D0;
+  color: #166661;
+}
+
+.flow-node {
+  position: absolute;
+  background: #FFFFFF;
+  border: 1.5px solid #DED7CC;
+  border-left-width: 5px;
+  border-radius: 15px;
+  padding: 9px 12px;
+  box-shadow: 0 5px 16px rgba(24, 24, 27, 0.06);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.flow-node:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(24, 24, 27, 0.11);
+}
+
+.flow-node.is-ok {
+  border-color: #BEE3D1;
+  border-left-color: #15803D;
+}
+
+.flow-node.is-warn {
+  border-color: #FCD5B5;
+  border-left-color: #E85541;
+  background: #FFFCFA;
+}
+
+.flow-node.is-hub {
+  border-color: #BCE0DD;
+  border-left-color: #1E7A74;
+}
+
+.flow-node.is-selected {
+  outline: 2.5px solid #18181B;
+  outline-offset: 1px;
+  box-shadow: 0 12px 28px rgba(24, 24, 27, 0.16);
+}
+
+.flow-node.is-dimmed {
+  opacity: 0.34;
+}
+
+.flow-node.is-ghost {
+  border: 2px dashed #C9C0B3;
+  background: rgba(255, 255, 255, 0.78);
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: none;
+}
+
+.flow-node.is-ghost:hover {
+  border-color: #18181B;
+  color: #18181B;
+  background: #FFFFFF;
+}
+
+.flow-node.is-clear-banner {
+  border: 1.5px solid #86EFAC;
+  background: #ECFDF5;
+  color: #15803D;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: default;
+  box-shadow: none;
+}
+
+.flow-node-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.flow-node-kind {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.flow-status-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+  flex-shrink: 0;
+  transition: transform 0.1s ease, filter 0.1s ease;
+}
+
+.flow-status-btn:hover {
+  transform: scale(1.05);
+  filter: brightness(0.95);
+}
+
+.flow-status-btn.is-ok {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.flow-status-btn.is-warn {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.flow-status-btn.is-amber {
+  background: #FEF3C7;
+  color: #9A5B09;
+}
+
+.flow-status-btn.is-neutral {
+  background: #E8F5F4;
+  color: #1E7A74;
+}
+
+.flow-node-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 2px 0;
+}
+
+.flow-node-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.flow-node-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.flow-inspector {
+  padding: 15px 18px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #FFFFFF 0%, #FAF7F2 100%);
+}
+
+.flow-inspector-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.flow-inspector-info {
+  flex: 1;
+  min-width: 260px;
+}
+
+.flow-inspector-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 6px;
+  font-size: 15.5px;
+  font-weight: 800;
+}
+
+.flow-inspector-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.flow-inspector-chip {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px 10px;
+}
+
+.flow-inspector-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* ==================== 通用卡片、表单、徽章与列表 ==================== */
 .grid-2 {
   display: grid;
@@ -1695,6 +2157,7 @@ input:focus, select:focus, textarea:focus {
   .form-grid { grid-template-columns: 1fr; }
   .form-field.span-2 { grid-column: span 1; }
   .map-viewport { height: 470px; }
+  .flow-viewport { height: 500px; }
   .map-inspector {
     left: 10px;
     right: 60px;
@@ -1713,6 +2176,7 @@ input:focus, select:focus, textarea:focus {
   .main-content { padding: 0; }
   .tab-panel { display: block !important; margin-bottom: 24px; page-break-inside: avoid; }
   .route-timeline.hidden { display: flex !important; }
+  #bookingListWrap.hidden { display: block !important; }
   body { background: #FFFFFF; }
   .card, .stop-card, .item-card, .bento-card { box-shadow: none; break-inside: avoid; }
 }
