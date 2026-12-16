@@ -1,5 +1,8 @@
 (() => {
   const STORAGE_KEY = "couple_travel_planner_v4";
+  const SYNC_CFG_KEY = "couple_sync_cfg_v1";
+  const SUPABASE_URL = "https://obbozwebigymcewmifgh.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_V9EKRDKRdg9srno8lfcjig_EP1mixL8";
 
   const DEFAULT_TIPS = [
     "每天留出 30% 空白时间，累了就钻进附近咖啡馆或茶室暖暖手，所有计划都能在地图里随时增删改。",
@@ -530,16 +533,665 @@
     return { activeTripId: sample.id, trips: [sample] };
   }
 
-  function saveState(msg = "已自动保存") {
+  function saveLocalOnly(msg = "已同步") {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     const badge = document.getElementById("saveIndicator");
     if (badge) {
       badge.textContent = msg;
-      clearTimeout(saveState._badgeTimer);
-      saveState._badgeTimer = setTimeout(() => {
+      clearTimeout(saveLocalOnly._badgeTimer);
+      saveLocalOnly._badgeTimer = setTimeout(() => {
         badge.textContent = "已自动保存";
       }, 1500);
     }
+  }
+
+  function saveState(msg = "已自动保存") {
+    saveLocalOnly(msg);
+    if (syncCfg && syncCfg.roomId && syncCfg.pin) {
+      syncCfg.dirty = true;
+      saveSyncCfg();
+      scheduleCloudPush();
+    }
+  }
+
+  // ==================== Supabase 双人云端实时同步引擎 ====================
+  function loadSyncCfg() {
+    try {
+      const raw = localStorage.getItem(SYNC_CFG_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.roomId && parsed.pin) return parsed;
+    } catch {}
+    return null;
+  }
+
+  function saveSyncCfg() {
+    try {
+      if (!syncCfg) localStorage.removeItem(SYNC_CFG_KEY);
+      else localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(syncCfg));
+    } catch {}
+  }
+
+  let syncCfg = loadSyncCfg();
+  const syncRuntime = {
+    status: syncCfg ? "syncing" : "idle", // idle | syncing | live | conflict | offline
+    ws: null,
+    wsConnected: false,
+    hbTimer: null,
+    pollTimer: null,
+    pushTimer: null,
+    inFlightPush: false,
+    inFlightPull: false,
+    conflictRemote: null,
+    queuedRemote: null
+  };
+
+  function encodeSyncToken(obj) {
+    const json = JSON.stringify(obj);
+    let b64;
+    if (typeof TextEncoder !== "undefined") {
+      const bytes = new TextEncoder().encode(json);
+      let bin = "";
+      bytes.forEach((b) => { bin += String.fromCharCode(b); });
+      b64 = btoa(bin);
+    } else {
+      b64 = btoa(encodeURIComponent(json).replace(/%([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))));
+    }
+    return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function decodeSyncToken(raw) {
+    const pad = raw.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((raw.length + 3) % 4);
+    const bin = atob(pad);
+    if (typeof TextDecoder !== "undefined") {
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      return JSON.parse(new TextDecoder().decode(bytes));
+    }
+    const pct = Array.from(bin, (c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+    return JSON.parse(decodeURIComponent(pct));
+  }
+
+  function hashSyncTopic(roomId, pin) {
+    const str = `${String(roomId || "").toLowerCase()}:${String(pin || "")}`;
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b1;
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ c, 0x85ebca6b) >>> 0;
+    }
+    return `trip_sync_${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+  }
+
+  function getActorName() {
+    const trip = currentTrip();
+    const pA = (trip && trip.partnerA) || "天豪";
+    const pB = (trip && trip.partnerB) || "紫薇";
+    if (!syncCfg || !syncCfg.identity) return pA;
+    return syncCfg.identity === "B" ? pB : pA;
+  }
+
+  function formatSyncTime(iso) {
+    if (!iso) return "刚刚";
+    const ts = Date.parse(iso);
+    if (Number.isNaN(ts)) return String(iso);
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 15) return "刚刚";
+    if (diffSec < 60) return `${diffSec}秒前`;
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}分钟前`;
+    const d = new Date(ts);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+  }
+
+  function updateSyncPill() {
+    const btn = document.getElementById("btnCloudSync");
+    if (!btn) return;
+    btn.className = "sync-pill";
+    if (!syncCfg || !syncCfg.roomId || !syncCfg.pin) {
+      btn.classList.add("is-idle");
+      btn.textContent = "☁️ 未配对 · 点此开同步";
+      return;
+    }
+    if (syncRuntime.status === "conflict") {
+      btn.classList.add("is-conflict");
+      btn.textContent = `⚠️ 对方刚修改 (v${syncRuntime.conflictRemote?.version || "?"}) · 点此处理`;
+      return;
+    }
+    if (syncRuntime.status === "offline") {
+      btn.classList.add("is-offline");
+      btn.textContent = syncCfg.dirty ? "📴 待联网后补传" : "📴 暂时离线 · 点击重试";
+      return;
+    }
+    if (syncRuntime.status === "syncing" || syncRuntime.inFlightPush) {
+      btn.classList.add("is-syncing");
+      btn.textContent = "🔄 同步中...";
+      return;
+    }
+    btn.classList.add("is-live");
+    btn.textContent = `☁️ 双人已连 · ${getActorName()} (v${syncCfg.version || 1})`;
+  }
+
+  async function callSupabaseRpc(fnName, params) {
+    if (typeof fetch !== "function") throw new Error("fetch unavailable");
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fnName}`, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(params)
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  function sendWsSyncPing(version, actor) {
+    try {
+      if (!syncRuntime.ws || !syncRuntime.wsConnected || !syncCfg) return;
+      if (syncRuntime.ws.readyState !== 1) return;
+      const topic = `realtime:${hashSyncTopic(syncCfg.roomId, syncCfg.pin)}`;
+      syncRuntime.ws.send(JSON.stringify({
+        topic,
+        event: "broadcast",
+        payload: { type: "broadcast", event: "trip_bump", payload: { v: version, by: actor } },
+        ref: String(Date.now())
+      }));
+    } catch {}
+  }
+
+  function disconnectSyncWebSocket() {
+    clearInterval(syncRuntime.hbTimer);
+    clearInterval(syncRuntime.pollTimer);
+    clearTimeout(syncRuntime.pushTimer);
+    syncRuntime.hbTimer = null;
+    syncRuntime.pollTimer = null;
+    syncRuntime.wsConnected = false;
+    if (syncRuntime.ws) {
+      try { syncRuntime.ws.close(); } catch {}
+      syncRuntime.ws = null;
+    }
+  }
+
+  function connectSyncChannels() {
+    disconnectSyncWebSocket();
+    if (!syncCfg || !syncCfg.roomId || !syncCfg.pin) return;
+
+    if (typeof setInterval === "function") {
+      syncRuntime.pollTimer = setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) return;
+        if (!syncCfg) return;
+        if (syncCfg.dirty && syncRuntime.status !== "conflict") pushToCloud();
+        else pullFromCloud({ silent: true });
+      }, 3500);
+    }
+
+    if (typeof WebSocket !== "function") return;
+    try {
+      const wsUrl = `${SUPABASE_URL.replace(/^http/, "ws")}/realtime/v1/websocket?apikey=${encodeURIComponent(SUPABASE_KEY)}&vsn=1.0.0`;
+      const ws = new WebSocket(wsUrl);
+      const topic = `realtime:${hashSyncTopic(syncCfg.roomId, syncCfg.pin)}`;
+      syncRuntime.ws = ws;
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          topic,
+          event: "phx_join",
+          payload: { config: { broadcast: { self: false } } },
+          ref: "1"
+        }));
+        if (typeof setInterval === "function") {
+          syncRuntime.hbTimer = setInterval(() => {
+            if (ws.readyState === 1) {
+              ws.send(JSON.stringify({ topic: "phoenix", event: "heartbeat", payload: {}, ref: String(Date.now()) }));
+            }
+          }, 25000);
+        }
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          if (msg.event === "phx_reply" && msg.topic === topic && msg.payload?.status === "ok") {
+            syncRuntime.wsConnected = true;
+            return;
+          }
+          if (msg.event === "broadcast" && msg.payload?.event === "trip_bump") {
+            const remoteV = Number(msg.payload?.payload?.v || 0);
+            if (!syncCfg || remoteV > (syncCfg.version || 0)) {
+              pullFromCloud({ silent: false });
+            }
+          }
+        } catch {}
+      };
+
+      ws.onclose = () => { syncRuntime.wsConnected = false; };
+      ws.onerror = () => { syncRuntime.wsConnected = false; };
+    } catch {}
+  }
+
+  function applyRemoteState(remote, { silent = false } = {}) {
+    if (!remote || !remote.payload || !Array.isArray(remote.payload.trips) || remote.payload.trips.length === 0) return;
+    const prevTripId = state.activeTripId;
+    const normalizedTrips = remote.payload.trips.map(normalizeTrip);
+    const keepActive = normalizedTrips.some((t) => t.id === prevTripId)
+      ? prevTripId
+      : (normalizedTrips.some((t) => t.id === remote.payload.activeTripId) ? remote.payload.activeTripId : normalizedTrips[0].id);
+
+    state = { activeTripId: keepActive, trips: normalizedTrips };
+    saveLocalOnly(`已拉取 ${remote.updated_by || "对方"} 修改`);
+    if (syncCfg) {
+      syncCfg.version = remote.version;
+      syncCfg.updatedBy = remote.updated_by || syncCfg.updatedBy;
+      syncCfg.updatedAt = remote.updated_at || syncCfg.updatedAt;
+      syncCfg.dirty = false;
+      saveSyncCfg();
+    }
+    syncRuntime.status = "live";
+    syncRuntime.conflictRemote = null;
+    syncRuntime.queuedRemote = null;
+    renderAll();
+    updateSyncPill();
+    if (!silent) showToast(`☁️ 已实时同步【${remote.updated_by || "对方"}】的最新改动`);
+  }
+
+  function scheduleCloudPush() {
+    updateSyncPill();
+    clearTimeout(syncRuntime.pushTimer);
+    syncRuntime.pushTimer = setTimeout(() => {
+      pushToCloud();
+    }, 450);
+  }
+
+  async function pushToCloud({ force = false } = {}) {
+    if (!syncCfg || !syncCfg.roomId || !syncCfg.pin) return;
+    if (syncRuntime.inFlightPush) return;
+    if (!force && syncRuntime.status === "conflict") return;
+
+    syncRuntime.inFlightPush = true;
+    syncRuntime.status = "syncing";
+    updateSyncPill();
+
+    try {
+      const res = await callSupabaseRpc("push_room_state", {
+        p_room_id: syncCfg.roomId,
+        p_pin: syncCfg.pin,
+        p_payload: state,
+        p_expected_version: syncCfg.version || 0,
+        p_actor: getActorName(),
+        p_force: Boolean(force)
+      });
+
+      if (res && res.ok) {
+        syncCfg.version = res.version;
+        syncCfg.updatedBy = res.updated_by;
+        syncCfg.updatedAt = res.updated_at;
+        syncCfg.dirty = false;
+        saveSyncCfg();
+        syncRuntime.status = "live";
+        syncRuntime.conflictRemote = null;
+        sendWsSyncPing(res.version, res.updated_by);
+        saveLocalOnly("已云端同步");
+        if (force) showToast("☁️ 已将你当前这一版强制同步到云端");
+      } else if (res && res.error === "VERSION_CONFLICT") {
+        syncRuntime.status = "conflict";
+        syncRuntime.conflictRemote = {
+          version: res.version,
+          updated_by: res.updated_by,
+          updated_at: res.updated_at,
+          payload: res.payload
+        };
+        showToast(`⚠️ ${res.updated_by || "对方"} 刚更新了云端数据，点顶部红色提醒处理冲突！`);
+      } else if (res && (res.error === "PIN_INCORRECT" || res.error === "ROOM_NOT_FOUND")) {
+        syncRuntime.status = "offline";
+        showToast("云同步暗号失效或房间不存在，请点顶部同步按钮重新配对");
+      }
+    } catch {
+      syncRuntime.status = "offline";
+    } finally {
+      syncRuntime.inFlightPush = false;
+      updateSyncPill();
+    }
+  }
+
+  async function pullFromCloud({ force = false, silent = false } = {}) {
+    if (!syncCfg || !syncCfg.roomId || !syncCfg.pin) return;
+    if (syncRuntime.inFlightPull) return;
+    if (!force && syncCfg.dirty) {
+      pushToCloud();
+      return;
+    }
+
+    syncRuntime.inFlightPull = true;
+    try {
+      const res = await callSupabaseRpc("pull_room_state", {
+        p_room_id: syncCfg.roomId,
+        p_pin: syncCfg.pin,
+        p_client_version: force ? 0 : (syncCfg.version || 0)
+      });
+      if (res && res.ok) {
+        if (syncRuntime.status === "offline" || syncRuntime.status === "syncing") {
+          syncRuntime.status = "live";
+        }
+        syncCfg.updatedBy = res.updated_by || syncCfg.updatedBy;
+        syncCfg.updatedAt = res.updated_at || syncCfg.updatedAt;
+        if (res.changed && res.payload) {
+          const modalOpen = modalOverlay && !modalOverlay.classList.contains("hidden");
+          if (modalOpen && !force) {
+            syncRuntime.queuedRemote = res;
+            showToast(`☁️ ${res.updated_by || "对方"} 刚更新了行程，关闭当前弹窗后自动刷新`);
+          } else {
+            applyRemoteState(res, { silent });
+          }
+        } else {
+          syncRuntime.status = "live";
+          saveSyncCfg();
+          updateSyncPill();
+          if (!silent && force) showToast("☁️ 当前已经是最新版本了");
+        }
+      } else if (res && res.error === "PIN_INCORRECT") {
+        syncRuntime.status = "offline";
+        updateSyncPill();
+        if (!silent) showToast("同步暗号不正确，请点击顶部云同步按钮重新核对");
+      }
+    } catch {
+      syncRuntime.status = "offline";
+      updateSyncPill();
+    } finally {
+      syncRuntime.inFlightPull = false;
+    }
+  }
+
+  function handleMagicSyncHash() {
+    try {
+      if (typeof location === "undefined" || !location.hash || !location.hash.startsWith("#sync=")) return false;
+      const raw = location.hash.slice("#sync=".length).trim();
+      if (!raw) return false;
+      const parsed = decodeSyncToken(raw);
+      if (parsed && parsed.r && parsed.p) {
+        syncCfg = {
+          roomId: String(parsed.r).trim().toLowerCase(),
+          pin: String(parsed.p).trim(),
+          identity: parsed.u === "A" ? "A" : "B",
+          version: 0,
+          updatedBy: "",
+          updatedAt: "",
+          dirty: false
+        };
+        saveSyncCfg();
+        syncRuntime.status = "syncing";
+        if (typeof history !== "undefined" && typeof history.replaceState === "function") {
+          history.replaceState(null, "", location.pathname + location.search);
+        }
+        return true;
+      }
+    } catch (e) {
+      console.warn("解析同步直达链接失败", e);
+    }
+    return false;
+  }
+
+  function openCloudSyncModal() {
+    const trip = currentTrip();
+    const pA = (trip && trip.partnerA) || "天豪";
+    const pB = (trip && trip.partnerB) || "紫薇";
+
+    if (syncCfg && syncCfg.roomId && syncCfg.pin) {
+      const role = syncCfg.identity === "B" ? "B" : "A";
+      const partnerRole = role === "A" ? "B" : "A";
+      const partnerName = partnerRole === "A" ? pA : pB;
+      const shareBase = typeof location !== "undefined" && /^https?:/.test(location.protocol)
+        ? `${location.origin}${location.pathname}`
+        : "https://1314abc123.github.io/hangzhou-couple-trip/";
+      const magicLink = `${shareBase}#sync=${encodeSyncToken({ r: syncCfg.roomId, p: syncCfg.pin, u: partnerRole })}`;
+
+      const conflict = syncRuntime.conflictRemote;
+      openModal("☁️ 双人云端实时同步控制台", `
+        <div class="form-grid">
+          <div class="sync-status-card span-2 ${conflict ? "is-conflict" : ""}">
+            ${conflict ? `
+              <strong>⚠️ 检测到【${escapeHtml(conflict.updated_by || "对方")}】刚刚提交了云端版本 v${conflict.version}</strong>
+              <span class="muted-text">你这边也有未推送的本地修改（本地基于 v${syncCfg.version}）。请选择以哪一版为准：</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                <button id="btnSyncPullResolve" class="btn btn-primary btn-sm" type="button">⬇️ 拉取 ${escapeHtml(conflict.updated_by || "对方")} 的最新版</button>
+                <button id="btnSyncPushForce" class="btn btn-dark btn-sm" type="button">⬆️ 以我当前这版覆盖云端</button>
+              </div>
+            ` : `
+              <strong>✅ 已连接云端双人房间：${escapeHtml(syncCfg.roomId)}</strong>
+              <span class="muted-text">当前云端版本 v${syncCfg.version || 1} · 最近修改：${escapeHtml(syncCfg.updatedBy || "暂无")}（${formatSyncTime(syncCfg.updatedAt)}） · 网络：${syncRuntime.wsConnected ? "⚡ WebSocket 秒级推送已就绪" : "🔄 自动定时同步中"}</span>
+            `}
+          </div>
+
+          <div class="form-field span-2">
+            <label>这台设备目前是谁在使用？（修改后对方能看到谁改的）</label>
+            <div class="sync-role-group">
+              <button class="sync-role-btn ${role === "A" ? "active" : ""}" data-set-sync-role="A" type="button">🧑 我是 ${escapeHtml(pA)}</button>
+              <button class="sync-role-btn ${role === "B" ? "active" : ""}" data-set-sync-role="B" type="button">👧 我是 ${escapeHtml(pB)}</button>
+            </div>
+          </div>
+
+          <div class="sync-share-box span-2">
+            <strong style="font-size:13.5px;">📲 发给 ${escapeHtml(partnerName)} 的一键免密同步链接</strong>
+            <span class="muted-text">把下面链接发微信给 ${escapeHtml(partnerName)}，TA点开就能直接连上同一个房间实时互看互改，不用再输暗号！</span>
+            <input id="syncMagicUrlPreview" type="text" readonly value="${escapeHtml(magicLink)}" />
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="btnCopySyncLink" class="btn btn-dark btn-sm" type="button">📋 一键复制链接发微信</button>
+            </div>
+          </div>
+
+          <div class="modal-footer span-2" style="justify-content:space-between;">
+            <button id="btnSyncDisconnect" class="btn btn-ghost btn-sm text-danger" type="button">🔌 退出此房间同步</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="btnSyncManualPull" class="btn btn-outline btn-sm" type="button">🔄 立即拉取最新</button>
+              <button id="btnSyncManualPush" class="btn btn-dark btn-sm" type="button">⬆️ 立即上传我这版</button>
+              <button id="btnSyncClose" class="btn btn-outline btn-sm" type="button">完成</button>
+            </div>
+          </div>
+        </div>
+      `, (body) => {
+        body.querySelector("#btnSyncClose").onclick = closeModal;
+
+        const pullResolve = body.querySelector("#btnSyncPullResolve");
+        if (pullResolve) {
+          pullResolve.onclick = () => {
+            const c = syncRuntime.conflictRemote;
+            if (c) applyRemoteState(c);
+            closeModal();
+          };
+        }
+        const pushForce = body.querySelector("#btnSyncPushForce");
+        if (pushForce) {
+          pushForce.onclick = async () => {
+            await pushToCloud({ force: true });
+            closeModal();
+          };
+        }
+
+        body.querySelectorAll("[data-set-sync-role]").forEach((btn) => {
+          btn.onclick = () => {
+            syncCfg.identity = btn.dataset.setSyncRole;
+            saveSyncCfg();
+            updateSyncPill();
+            openCloudSyncModal();
+            showToast(`当前设备已切换为：${getActorName()}`);
+          };
+        });
+
+        body.querySelector("#btnCopySyncLink").onclick = () => {
+          const inp = body.querySelector("#syncMagicUrlPreview");
+          const url = inp.value;
+          if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(() => showToast(`已复制！发微信给${partnerName}点开即可秒连`)).catch(() => {
+              inp.select();
+              document.execCommand("copy");
+              showToast(`已复制！发微信给${partnerName}点开即可秒连`);
+            });
+          } else {
+            inp.select();
+            document.execCommand("copy");
+            showToast(`已复制！发微信给${partnerName}点开即可秒连`);
+          }
+        };
+
+        body.querySelector("#btnSyncManualPull").onclick = async () => {
+          await pullFromCloud({ force: true, silent: false });
+          openCloudSyncModal();
+        };
+        body.querySelector("#btnSyncManualPush").onclick = async () => {
+          await pushToCloud({ force: true });
+          openCloudSyncModal();
+        };
+        body.querySelector("#btnSyncDisconnect").onclick = () => {
+          disconnectSyncWebSocket();
+          syncCfg = null;
+          syncRuntime.status = "idle";
+          syncRuntime.conflictRemote = null;
+          saveSyncCfg();
+          updateSyncPill();
+          closeModal();
+          showToast("已断开云同步（本地数据已完整保留）");
+        };
+      });
+      return;
+    }
+
+    let pickedRole = "A";
+    openModal("☁️ 开启双人云端实时同步", `
+      <form id="cloudSyncSetupForm" class="form-grid">
+        <div class="sync-status-card span-2">
+          <strong>🌟 一次配对，天豪 &amp; 紫薇手机电脑实时互通</strong>
+          <span class="muted-text">使用你的专属加密云库：任何一方改动路线、预约或账本，几秒内自动推到对方屏幕上。只有填对房间号与暗号才能读写数据。</span>
+        </div>
+
+        <div class="form-field span-2">
+          <label>1. 请选择这台设备是谁在用？</label>
+          <div class="sync-role-group">
+            <button class="sync-role-btn active" data-pick-role="A" type="button">🧑 我是 ${escapeHtml(pA)}</button>
+            <button class="sync-role-btn" data-pick-role="B" type="button">👧 我是 ${escapeHtml(pB)}</button>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label>2. 双人房间号（英文/数字，3位以上）*</label>
+          <input name="roomId" type="text" value="tianhao-ziwei" minlength="3" maxlength="64" required placeholder="例如：tianhao-ziwei" />
+        </div>
+
+        <div class="form-field">
+          <label>3. 访问暗号（4~20位密码）*</label>
+          <div class="sync-input-row">
+            <input id="syncPinInput" name="pin" type="password" minlength="4" maxlength="64" required placeholder="比如你们约定的纪念日" />
+            <button id="btnToggleSyncPin" class="btn btn-outline btn-xs" type="button">显隐</button>
+          </div>
+        </div>
+
+        <div id="syncSetupResult" class="span-2"></div>
+
+        <div class="modal-footer span-2">
+          <button id="btnCancelSyncSetup" class="btn btn-outline" type="button">取消</button>
+          <button id="btnSubmitSyncSetup" class="btn btn-primary" type="submit">🚀 创建 / 加入双人房间</button>
+        </div>
+      </form>
+    `, (body) => {
+      body.querySelector("#btnCancelSyncSetup").onclick = closeModal;
+      body.querySelectorAll("[data-pick-role]").forEach((btn) => {
+        btn.onclick = () => {
+          pickedRole = btn.dataset.pickRole;
+          body.querySelectorAll("[data-pick-role]").forEach((b) => b.classList.toggle("active", b === btn));
+        };
+      });
+      body.querySelector("#btnToggleSyncPin").onclick = () => {
+        const inp = body.querySelector("#syncPinInput");
+        inp.type = inp.type === "password" ? "text" : "password";
+      };
+
+      body.querySelector("#cloudSyncSetupForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const roomId = String(fd.get("roomId") || "").trim().toLowerCase();
+        const pin = String(fd.get("pin") || "").trim();
+        const submitBtn = body.querySelector("#btnSubmitSyncSetup");
+        const resultEl = body.querySelector("#syncSetupResult");
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = "⏳ 正在连接东京云库...";
+        resultEl.innerHTML = "";
+
+        try {
+          const actor = pickedRole === "B" ? pB : pA;
+          const res = await callSupabaseRpc("join_or_create_room", {
+            p_room_id: roomId,
+            p_pin: pin,
+            p_initial_payload: state,
+            p_actor: actor
+          });
+
+          if (!res || !res.ok) {
+            const errMsg = res?.error === "PIN_INCORRECT"
+              ? "暗号不对！如果对方已经先建了这个房间，请核对同样的暗号；或者换一个新房间号。"
+              : `连接失败（${res?.error || "参数无效"}），房间号需≥3位，暗号需≥4位。`;
+            resultEl.innerHTML = `<div class="sync-status-card is-conflict"><strong>❌ ${escapeHtml(errMsg)}</strong></div>`;
+            submitBtn.disabled = false;
+            submitBtn.textContent = "🚀 创建 / 加入双人房间";
+            return;
+          }
+
+          if (res.created) {
+            syncCfg = {
+              roomId,
+              pin,
+              identity: pickedRole,
+              version: res.version,
+              updatedBy: res.updated_by,
+              updatedAt: res.updated_at,
+              dirty: false
+            };
+            saveSyncCfg();
+            syncRuntime.status = "live";
+            connectSyncChannels();
+            updateSyncPill();
+            openCloudSyncModal();
+            showToast("🎉 已建好双人同步房间！快点下方按钮复制链接发微信给对方");
+            return;
+          }
+
+          // 房间已存在：让用户确认用云端覆盖本地还是本地覆盖云端
+          submitBtn.disabled = false;
+          submitBtn.textContent = "🚀 创建 / 加入双人房间";
+          resultEl.innerHTML = `
+            <div class="sync-status-card">
+              <strong>☁️ 发现云端已有【${escapeHtml(res.updated_by || "对方")}】的行程（版本 v${res.version}，${formatSyncTime(res.updated_at)}）</strong>
+              <span class="muted-text">为了避免误覆盖，请选一下初始同步方向：</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                <button id="btnJoinPullCloud" class="btn btn-primary btn-sm" type="button">⬇️ 拉取云端最新版覆盖我本地（推荐加入方）</button>
+                <button id="btnJoinPushLocal" class="btn btn-dark btn-sm" type="button">⬆️ 用我当前页面覆盖云端</button>
+              </div>
+            </div>
+          `;
+
+          resultEl.querySelector("#btnJoinPullCloud").onclick = () => {
+            syncCfg = { roomId, pin, identity: pickedRole, version: res.version, updatedBy: res.updated_by, updatedAt: res.updated_at, dirty: false };
+            saveSyncCfg();
+            applyRemoteState(res, { silent: true });
+            connectSyncChannels();
+            openCloudSyncModal();
+            showToast("☁️ 已拉取云端最新行程，实时双人同步已开启！");
+          };
+
+          resultEl.querySelector("#btnJoinPushLocal").onclick = async () => {
+            syncCfg = { roomId, pin, identity: pickedRole, version: res.version, updatedBy: res.updated_by, updatedAt: res.updated_at, dirty: true };
+            saveSyncCfg();
+            await pushToCloud({ force: true });
+            connectSyncChannels();
+            openCloudSyncModal();
+          };
+        } catch {
+          resultEl.innerHTML = `<div class="sync-status-card is-conflict"><strong>⚠️ 暂时连不上云端服务器，请检查当前网络后重试。</strong></div>`;
+          submitBtn.disabled = false;
+          submitBtn.textContent = "🚀 创建 / 加入双人房间";
+        }
+      };
+    });
   }
 
   function currentTrip() {
@@ -624,6 +1276,13 @@
   function closeModal() {
     modalOverlay.classList.add("hidden");
     modalBody.innerHTML = "";
+    if (syncRuntime.queuedRemote) {
+      const pending = syncRuntime.queuedRemote;
+      syncRuntime.queuedRemote = null;
+      if (!syncCfg || !syncCfg.dirty) {
+        applyRemoteState(pending, { silent: false });
+      }
+    }
   }
 
   document.getElementById("modalClose").addEventListener("click", closeModal);
@@ -3674,14 +4333,47 @@
     reader.readAsText(file);
   });
 
+  document.getElementById("btnCloudSync").addEventListener("click", openCloudSyncModal);
+
   document.getElementById("btnPrint").addEventListener("click", () => window.print());
   window.addEventListener("resize", () => {
     if (activeTab === "routes" && routeViewMode === "map") renderMapOnly();
     if (activeTab === "bookings" && bookingViewMode === "flow") fitBookingFlow();
   });
 
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && syncCfg) pullFromCloud({ silent: true });
+    });
+  }
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("focus", () => {
+      if (syncCfg) pullFromCloud({ silent: true });
+    });
+    window.addEventListener("online", () => {
+      if (!syncCfg) return;
+      if (syncCfg.dirty) pushToCloud();
+      else pullFromCloud({ silent: true });
+      connectSyncChannels();
+    });
+  }
+
   // 初始化
+  const fromMagicHash = handleMagicSyncHash();
   fitMapToDay(currentTrip(), currentTrip().days[0]);
   renderAll();
   fitBookingFlow();
+  updateSyncPill();
+  if (syncCfg && syncCfg.roomId && syncCfg.pin) {
+    connectSyncChannels();
+    if (fromMagicHash) {
+      pullFromCloud({ force: true, silent: true }).then(() => {
+        showToast(`☁️ 已自动连上双人同步房间！当前设备：${getActorName()}`);
+      });
+    } else if (syncCfg.dirty) {
+      pushToCloud();
+    } else {
+      pullFromCloud({ silent: true });
+    }
+  }
 })();
