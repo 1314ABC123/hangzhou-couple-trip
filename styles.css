@@ -120,6 +120,51 @@ body {
   border-radius: 999px;
 }
 
+.sync-pill {
+  border: 1px solid #D4CEC4;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+.sync-pill.is-idle {
+  background: #18181B;
+  color: #FFFFFF;
+  border-color: #18181B;
+  box-shadow: 0 3px 10px rgba(24, 24, 27, 0.16);
+}
+.sync-pill.is-idle:hover {
+  background: #2E2E35;
+  transform: translateY(-1px);
+}
+.sync-pill.is-live {
+  background: #ECFDF5;
+  color: #15803D;
+  border-color: #86EFAC;
+}
+.sync-pill.is-syncing {
+  background: #FFF7ED;
+  color: #C2410C;
+  border-color: #FED7AA;
+}
+.sync-pill.is-conflict {
+  background: #FEF2F2;
+  color: #DC2626;
+  border-color: #FCA5A5;
+}
+.sync-pill.is-offline {
+  background: #F3F4F6;
+  color: #4B5563;
+  border-color: #D1D5DB;
+}
+
 .trip-meta-sub {
   margin: 3px 0 0;
   font-size: 12px;
@@ -2125,7 +2170,62 @@ input:focus, select:focus, textarea:focus {
 }
 .modal-header h3 { margin: 0; font-size: 16px; font-weight: 800; }
 .modal-body { padding: 18px 20px 22px; }
-.modal-footer { margin-top: 16px; display: flex; justify-content: flex-end; gap: 8px; }
+.modal-footer { margin-top: 16px; display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+
+/* 云端双人同步弹窗 */
+.sync-status-card {
+  background: #F0FDF6;
+  border: 1.5px solid #BBF7D0;
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.sync-status-card.is-conflict {
+  background: #FEF2F2;
+  border-color: #FCA5A5;
+}
+.sync-role-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.sync-role-btn {
+  border: 1.5px solid var(--border);
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text);
+  transition: all 0.14s ease;
+}
+.sync-role-btn.active {
+  background: #18181B;
+  border-color: #18181B;
+  color: #FFFFFF;
+}
+.sync-share-box {
+  background: #FAF7F2;
+  border: 1px dashed #D4CEC4;
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sync-input-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.sync-input-row input { flex: 1; }
 
 /* Toast + Undo */
 .toast {
